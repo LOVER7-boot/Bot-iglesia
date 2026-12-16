@@ -6,7 +6,7 @@ const app = express();
 app.use(express.json());
 const PRECIO_POR_PERSONA = 10;
 const NOMBRE_EVENTO = 'Campamento';
-const NUMERO_TESORERO = '59162617379@s.whatsapp.net';
+const NUMERO_TESORERO = '59163604338@s.whatsapp.net';
 const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO';
 let lista = [];
 let estados = {};
@@ -49,7 +49,7 @@ async function mandarEncuestaCantidad(sock, jid) {
   const miLlave = crypto.randomBytes(32);
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
   encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: miLlave, llaveReal: null };
-  console.log('Encuesta CANTIDAD pedida, id:', enviado.key.id, 'mi llave (temporal):', miLlave.toString('base64').substring(0,20));
+  console.log('Encuesta CANTIDAD pedida, id:', enviado.key.id);
 }
 async function mandarEncuestaMetodo(sock, jid) {
   const miLlave = crypto.randomBytes(32);
@@ -71,7 +71,7 @@ function aBuffer(x) {
   try { return Buffer.from(x); } catch(e) { return null; }
 }
 async function start() {
-  const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-636');
+  const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-626');
   const eraRegistradoAlInicio = !!state.creds.registered;
   console.log('Era registrado al inicio?', eraRegistradoAlInicio);
   const { version } = await fetchLatestBaileysVersion();
@@ -123,9 +123,8 @@ async function start() {
       if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
       if(!info) { console.log('No tengo info para', pollMsgIdReal); return; }
       if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
-      // Usar llave REAL si ya la capturamos, si no usar la mia
       const llaveAUsar = info.llaveReal || info.encKey;
-      console.log('Llave a usar es REAL?', !!info.llaveReal, 'llave base64 inicio:', aBuffer(llaveAUsar)?.toString('base64').substring(0,20));
+      console.log('Llave a usar es REAL?', !!info.llaveReal);
       let opcion = '';
       const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), pollUpdateMsg.pollCreationMessageKey?.remoteJid, pollUpdateMsg.pollCreationMessageKey?.remoteJidAlt].filter(Boolean))];
       const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt, pollUpdateMsg.vote?.voterJid].filter(Boolean))];
@@ -183,16 +182,13 @@ async function start() {
       }
     } catch(e) { console.log('Error poll update:', e.message); }
   });
-  // CAPTURAR LLAVE REAL - ESTE ES EL TRUCO
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       for(let m of messages) {
-        // 1. Si es mi propio mensaje de encuesta, guardo su llave REAL
         if(m.key.fromMe && m.message?.pollCreationMessage) {
           const idEncuesta = m.key.id;
           const llaveReal = m.message.pollCreationMessage.pollEncKey;
-          console.log('CAPTURE LLAVE REAL para', idEncuesta, 'llave:', aBuffer(llaveReal)?.toString('base64').substring(0,30));
-          console.log('PollCreationMessage completo keys:', Object.keys(m.message.pollCreationMessage));
+          console.log('CAPTURE LLAVE REAL para', idEncuesta);
           if(encuestas[idEncuesta]) {
             encuestas[idEncuesta].llaveReal = llaveReal;
             encuestas[idEncuesta].encKey = llaveReal;
@@ -201,7 +197,6 @@ async function start() {
           }
           continue;
         }
-        // 2. Si es voto, procesarlo
         if(m.message?.pollUpdateMessage) {
           const pollId = m.message.pollUpdateMessage.pollCreationMessageKey?.id || '';
           let jid = m.key.remoteJidAlt || m.key.remoteJid;
