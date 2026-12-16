@@ -84,7 +84,6 @@ async function start() {
 
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
-      console.log('VOTO RAW:', JSON.stringify(pollUpdateMsg).substring(0,800));
       let info = encuestas[pollId];
       if(!info) {
         const vals = Object.values(encuestas);
@@ -92,31 +91,27 @@ async function start() {
       }
       if(!info || !info.encKey) { console.log('No tengo llave'); return; }
       let opcion = '';
-      // Llamada CORRECTA con 4 parametros: llave, voto, key de creacion, jid del creador
       try {
-        const pollCreationKey = { id: pollId, remoteJid: jid, fromMe: true, participant: MI_JID };
-        console.log('Llamando decrypt con creator:', MI_JID);
-        const dec = decryptPollVote(info.encKey, pollUpdateMsg, pollCreationKey, MI_JID);
-        console.log('DECRYPT OK:', JSON.stringify(dec).substring(0,800));
+        // FORMA CORRECTA: 3 params, 3ero es objeto con pollCreatorJid y pollCreationMessageKey
+        const dec = decryptPollVote(info.encKey, pollUpdateMsg, { pollCreatorJid: MI_JID, pollCreationMessageKey: { id: pollId, remoteJid: jid, fromMe: true } });
+        console.log('DECRYPT OK:', JSON.stringify(dec));
         if(dec) {
           if(typeof dec === 'string') opcion = dec;
           else if(Array.isArray(dec)) opcion = dec[0] || '';
-          else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || dec.selectedOption || '';
-          if(!opcion && dec.vote) opcion = dec.vote.selectedOptions?.[0] || '';
+          else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || '';
         }
-      } catch(e) { console.log('Error decrypt 4 params:', e.message); }
-      // Si falla con 4, intentar con 3: llave, voto, key
+      } catch(e) { console.log('Error decrypt forma 1:', e.message); }
       if(!opcion) {
         try {
-          const pollCreationKey2 = { id: pollId, remoteJid: jid, fromMe: true };
-          const dec2 = decryptPollVote(info.encKey, pollUpdateMsg, pollCreationKey2);
-          console.log('DECRYPT 3 params:', JSON.stringify(dec2).substring(0,500));
+          // Forma 2: con pollCreationMessageKey del voto mismo
+          const dec2 = decryptPollVote(info.encKey, pollUpdateMsg, { pollCreatorJid: MI_JID, pollCreationMessageKey: pollUpdateMsg.pollCreationMessageKey });
+          console.log('DECRYPT FORMA 2:', JSON.stringify(dec2));
           if(dec2) {
             if(typeof dec2 === 'string') opcion = dec2;
             else if(Array.isArray(dec2)) opcion = dec2[0] || '';
             else opcion = dec2.selectedOptions?.[0] || dec2.vote?.selectedOptions?.[0] || '';
           }
-        } catch(e) { console.log('Error decrypt 3 params:', e.message); }
+        } catch(e) { console.log('Error decrypt forma 2:', e.message); }
       }
       console.log('OPCION FINAL:', opcion);
       const estado = estados[jid];
