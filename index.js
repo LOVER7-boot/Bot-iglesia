@@ -43,15 +43,14 @@ function generarQR(total, codigo) {
 }
 async function mandarEncuestaCantidad(sock, jid) {
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1 } });
-  const pollMsg = enviado.message?.pollCreationMessage || enviado.message?.pollCreationMessageV3;
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: pollMsg?.pollEncKey, pollMsg: pollMsg };
-  console.log('Encuesta CANTIDAD creada, encKey:', pollMsg?.pollEncKey ? 'SI' : 'NO');
+  console.log('ENVIADO POLL KEY:', enviado.key.id);
+  console.log('ENVIADO POLL MSG KEYS:', Object.keys(enviado.message || {}));
+  // Guardar sin llave por ahora, la llave llega en el eco
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: null };
 }
 async function mandarEncuestaMetodo(sock, jid) {
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1 } });
-  const pollMsg = enviado.message?.pollCreationMessage || enviado.message?.pollCreationMessageV3;
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', encKey: pollMsg?.pollEncKey, pollMsg: pollMsg };
-  console.log('Encuesta METODO creada, encKey:', pollMsg?.pollEncKey ? 'SI' : 'NO');
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', encKey: null };
 }
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia');
@@ -82,27 +81,32 @@ async function start() {
 
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
+      console.log('POLL UPDATE COMPLETO:', JSON.stringify(pollUpdateMsg).substring(0,1000));
       let opcion = '';
+      // Buscar encuesta por pollId o por jid
       let info = encuestas[pollId];
-      // Buscar encuesta por jid si no hay por id
       if(!info) {
         const vals = Object.values(encuestas);
         info = vals.find(v => v.jid === jid);
+        console.log('Info por jid:', info ? info.tipo + ' encKey:' + (info.encKey ? 'SI' : 'NO') : 'NO ENCONTRADA');
+      } else {
+        console.log('Info por pollId:', info.tipo + ' encKey:' + (info.encKey ? 'SI' : 'NO'));
       }
       if(info && info.encKey && decryptPollVote) {
         try {
           const dec = decryptPollVote(info.encKey, pollUpdateMsg);
-          console.log('VOTO DESENCRIPTADO CON LLAVE:', JSON.stringify(dec));
-          opcion = dec?.selectedOptions?.[0] || dec?.vote?.selectedOptions?.[0] || '';
-          if(typeof dec === 'string') opcion = dec;
-          if(Array.isArray(dec)) opcion = dec[0] || '';
-        } catch(e) { console.log('Error decrypt con llave:', e.message); }
+          console.log('DECRYPT RESULT:', JSON.stringify(dec).substring(0,500));
+          if(dec) {
+            if(typeof dec === 'string') opcion = dec;
+            else if(Array.isArray(dec)) opcion = dec[0] || '';
+            else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || '';
+          }
+        } catch(e) { console.log('Error decrypt:', e.message); }
       }
-      // Si no se pudo con llave, intentar con el hash directo
       if(!opcion) {
-        const hash = pollUpdateMsg?.vote?.selectedOptions?.[0] || '';
-        console.log('VOTO HASH DIRECTO:', hash);
-        opcion = hash;
+        // Intentar todas las formas posibles donde puede venir el voto
+        opcion = pollUpdateMsg?.vote?.selectedOptions?.[0] || pollUpdateMsg?.pollUpdateMessage?.vote?.selectedOptions?.[0] || pollUpdateMsg?.selectedOptions?.[0] || '';
+        console.log('OPCION DIRECTA:', opcion);
       }
       console.log('OPCION FINAL:', opcion);
       const estado = estados[jid];
@@ -129,11 +133,7 @@ async function start() {
           const pollId = pu.pollUpdateMessageKey?.id || up.key.id;
           let jid = up.key.remoteJidAlt || up.key.remoteJid;
           let estadoJid = jid;
-          if(!estados[estadoJid]) {
-            const keys = Object.keys(estados);
-            if(keys.length === 1) estadoJid = keys[0];
-          }
-          console.log('VOTO UPDATE pollId:', pollId, 'jid:', estadoJid);
+          if(!estados[estadoJid]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
           await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId);
         }
       }
@@ -143,15 +143,20 @@ async function start() {
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       for(let m of messages) {
+        // Capturar llave de mi propia encuesta cuando WhatsApp me la devuelve
+        if(m.key.fromMe && (m.message?.pollCreationMessage || m.message?.pollCreationMessageV3)) {
+          const pollMsg = m.message.pollCreationMessage || m.message.pollCreationMessageV3;
+          console.log('ECO POLL MIA, id:', m.key.id, 'encKey:', pollMsg?.pollEncKey ? 'SI' : 'NO', 'keys:', Object.keys(pollMsg || {}));
+          if(encuestas[m.key.id]) encuestas[m.key.id].encKey = pollMsg?.pollEncKey;
+          // Tambien guardar por si el id cambia
+          for(let k in encuestas) { if(!encuestas[k].encKey) encuestas[k].encKey = pollMsg?.pollEncKey; }
+          continue;
+        }
         if(m.message?.pollUpdateMessage) {
           const pollId = m.message.pollUpdateMessage.pollCreationMessageKey?.id || '';
           let jid = m.key.remoteJidAlt || m.key.remoteJid;
           let estadoJid = jid;
-          if(!estados[estadoJid]) {
-            const keys = Object.keys(estados);
-            if(keys.length === 1) estadoJid = keys[0];
-          }
-          console.log('VOTO UPSERT pollId:', pollId, 'jid:', estadoJid);
+          if(!estados[estadoJid]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
           await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId);
           continue;
         }
@@ -180,6 +185,7 @@ async function start() {
       const m = messages[0];
       if(!m.message || m.key.fromMe) return;
       if(m.message.pollUpdateMessage) return;
+      if(m.message.pollCreationMessage || m.message.pollCreationMessageV3) return;
       let texto = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
       if(m.message.extendedTextMessage?.text) texto = m.message.extendedTextMessage.text.trim();
       let t = texto.toLowerCase().trim();
