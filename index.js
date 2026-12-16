@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
 const app = express();
@@ -50,7 +50,9 @@ function generarQR(total, codigo) {
 
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia');
-  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false });
+  const { version } = await fetchLatestBaileysVersion();
+  console.log('Usando version Baileys:', version);
+  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
     console.log('CONEXION:', u.connection);
@@ -61,17 +63,19 @@ async function start() {
     }
   });
 
-  // PEDIR CODIGO AL INSTANTE, SIN ESPERAR
   if(!state.creds.registered) {
     const numeroBot = process.env.BOT_NUMBER;
     console.log('NO REGISTRADO, PIDIENDO CODIGO PARA: ' + numeroBot);
-    try {
-      const code = await sock.requestPairingCode(numeroBot);
-      console.log('TU CODIGO ES: ' + code);
-      console.log('Pon ese codigo en el celular 62617379');
-    } catch(e) {
-      console.log('ERROR PIDIENDO CODIGO: ' + e.message);
-    }
+    // Esperar 5 seg a que abra el socket
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(numeroBot);
+        console.log('TU CODIGO ES: ' + code);
+        console.log('Pon ese codigo en el celular 62617379');
+      } catch(e) {
+        console.log('ERROR PIDIENDO CODIGO: ' + e.message);
+      }
+    }, 5000);
   } else {
     console.log('YA ESTA REGISTRADO, NO PIDO CODIGO');
   }
