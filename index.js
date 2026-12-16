@@ -4,7 +4,9 @@ const express = require('express');
 const app = express();
 app.use(express.json());
 const PRECIO_POR_PERSONA = 10;
-const NOMBRE_EVENTO = 'Campamento';
+const NOMBRE_EVENTO = 'Navidad en Modo ON';
+const FECHA_EVENTO = new Date(2026, 11, 19);
+const FOTO_EVENTO = 'https://i.postimg.cc/jd2YZdVp/IMG-20261213-WA0108.jpg';
 const NUMERO_TESORERO = '59162617379@s.whatsapp.net';
 const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO';
 let lista = [];
@@ -12,9 +14,31 @@ let estados = {};
 let codigoCounter = 1001;
 let intentosCodigo = 0;
 let yaPidolCodigo = false;
+function mensajeCuentaRegresiva() {
+  const ahoraBolivia = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz' }));
+  ahoraBolivia.setHours(0, 0, 0, 0);
+  const evento = new Date(FECHA_EVENTO);
+  evento.setHours(0, 0, 0, 0);
+  const diff = Math.ceil((evento - ahoraBolivia) / 86400000);
+  if (diff > 1) return `🎄🤍 ¡FALTAN SOLO ${diff} DÍAS! 🤍🎁`;
+  if (diff === 1) return `🎄🤍 ¡FALTA SOLO 1 DÍA! 🤍🎁`;
+  if (diff === 0) return `🎄🤍 ¡HOY ES EL DÍA! 🤍🎁 ¡Nos vemos esta noche!`;
+  return `🎄 Gracias por venir a Navidad en Modo ON 🤍`;
+}
+function textoBienvenida(nombre) {
+  return `${mensajeCuentaRegresiva()}\n\n¡La cuenta regresiva comenzó! ⏳ Prepárate para una noche llena de risas, juegos, sorpresas y mucha diversión.\n\n🔥 NAVIDAD EN MODO ON ¡Pijamas puestas, diversión activada!\n\n📌 ¡IMPORTANTE! No olvides:\n* Inscribirte para confirmar tu participación.\n* Realizar tu aporte de Bs 10 para nuestra cena navideña.\n\n¡Queremos contar contigo! No te quedes fuera de esta noche especial.\n\n🤍 ¡Nos vemos este sábado 19!\n\nHola ${nombre} 👋 ¡Vamos a anotarte!\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.\n\n¿Para cuántas personas vas a pagar?\nEscribe un número del 1 al 10 👇`;
+}
+async function mandarBienvenida(sock, jid, nombre) {
+  try {
+    await sock.sendMessage(jid, { image: { url: FOTO_EVENTO }, caption: textoBienvenida(nombre) });
+  } catch(e) {
+    console.log('No se pudo mandar foto, mando solo texto:', e.message);
+    await sock.sendMessage(jid, { text: textoBienvenida(nombre) });
+  }
+}
 function textoLista() {
-  if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
-  let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
+  if(lista.length === 0) return `${mensajeCuentaRegresiva()}\n\n📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
+  let txt = `${mensajeCuentaRegresiva()}\n\n📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
   let totalRecaudado = 0;
   let totalPendiente = 0;
   lista.forEach((item) => {
@@ -42,41 +66,6 @@ function generarQR(total, codigo) {
   const linkQR = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(textoQR)}`;
   return { textoQR, linkQR };
 }
-async function mandarListaCantidad(sock, jid) {
-  await sock.sendMessage(jid, {
-    text: `¿Para cuántas personas vas a pagar?\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.\n\nToca *Elegir* y elige una opción 👇`,
-    footer: `${NOMBRE_EVENTO} - Iglesia`,
-    buttonText: 'Elegir 👇',
-    sections: [{
-      title: 'Cantidad de personas',
-      rows: [
-        { title: '1 persona', description: '10 Bs', rowId: 'cant_1' },
-        { title: '2 personas', description: '20 Bs', rowId: 'cant_2' },
-        { title: '3 personas', description: '30 Bs', rowId: 'cant_3' },
-        { title: '4 personas', description: '40 Bs', rowId: 'cant_4' },
-        { title: '5 personas', description: '50 Bs', rowId: 'cant_5' },
-        { title: '6 personas', description: '60 Bs', rowId: 'cant_6' },
-        { title: '7 personas', description: '70 Bs', rowId: 'cant_7' },
-        { title: '8 personas', description: '80 Bs', rowId: 'cant_8' },
-        { title: '9 personas', description: '90 Bs', rowId: 'cant_9' },
-        { title: '10 personas', description: '100 Bs', rowId: 'cant_10' }
-      ]
-    }]
-  });
-  console.log('Lista CANTIDAD enviada');
-}
-async function mandarBotonesMetodo(sock, jid) {
-  await sock.sendMessage(jid, {
-    text: '¿Cómo vas a pagar?',
-    footer: `${NOMBRE_EVENTO} - Iglesia`,
-    buttons: [
-      { buttonId: 'metodo_qr', buttonText: { displayText: 'Por QR 📱' }, type: 1 },
-      { buttonId: 'metodo_efectivo', buttonText: { displayText: 'En efectivo 💵' }, type: 1 }
-    ],
-    headerType: 1
-  });
-  console.log('Botones METODO enviados');
-}
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-636');
   const eraRegistradoAlInicio = !!state.creds.registered;
@@ -89,16 +78,9 @@ async function start() {
     if(u.connection === 'close') {
       console.log('Conexion cerrada...');
       if(!eraRegistradoAlInicio) {
-        if(intentosCodigo < 2) {
-          console.log('Reintento en 30 seg, intento', intentosCodigo + 1, 'de 2 - para no bloquearte');
-          setTimeout(start, 30000);
-        } else {
-          console.log('Ya intente 2 veces, ME DETENGO para no bloquearte. Haz Redeploy manual para intentar de nuevo.');
-        }
-      } else {
-        console.log('Ya estaba vinculado, reinicio en 8 seg');
-        setTimeout(start, 8000);
-      }
+        if(intentosCodigo < 2) { console.log('Reintento en 30 seg, intento', intentosCodigo + 1, 'de 2'); setTimeout(start, 30000); }
+        else { console.log('Ya intente 2 veces, ME DETENGO para no bloquearte.'); }
+      } else { console.log('Ya estaba vinculado, reinicio en 8 seg'); setTimeout(start, 8000); }
     }
   });
   if(!eraRegistradoAlInicio && !yaPidolCodigo && intentosCodigo < 2) {
@@ -140,24 +122,20 @@ async function start() {
     try {
       const m = messages[0];
       if(!m.message || m.key.fromMe) return;
-      const botonId = m.message.buttonsResponseMessage?.selectedButtonId || '';
-      const listaId = m.message.listResponseMessage?.selectedRowId || m.message.listResponseMessage?.singleSelectReply?.selectedRowId || '';
-      const textoBoton = m.message.buttonsResponseMessage?.selectedDisplayText || m.message.listResponseMessage?.title || '';
       let texto = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
       if(m.message.extendedTextMessage?.text) texto = m.message.extendedTextMessage.text.trim();
       let t = texto.toLowerCase().trim();
       const jid = m.key.remoteJid;
       const esGrupo = jid.endsWith('@g.us');
       const nombre = m.pushName || 'Usuario';
-      console.log('Mensaje recibido: boton=', botonId, 'lista=', listaId, 'texto=', textoBoton || texto);
+      console.log('Mensaje recibido:', texto);
       if(esGrupo && t === '!id') { await sock.sendMessage(jid, { text: `ID de este grupo:\n${jid}` }); return; }
       if(esGrupo && t.includes('quiero pagar')) {
         const jidPrivado = m.key.participantAlt || m.key.participant;
         if(jidPrivado) {
           await sock.sendMessage(jid, { text: `@${nombre} te hablé en privado para tu pago 🙏`, mentions: [jidPrivado] });
-          await sock.sendMessage(jidPrivado, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!` });
+          await mandarBienvenida(sock, jidPrivado, nombre);
           estados[jidPrivado] = { paso: 'CANTIDAD', nombrePagador: nombre };
-          await mandarListaCantidad(sock, jidPrivado);
         }
         return;
       }
@@ -184,35 +162,34 @@ async function start() {
       if(!estado) {
         if(t === 'quiero pagar' || t === 'pagar' || t === 'hola') {
           estados[jid] = { paso: 'CANTIDAD', nombrePagador: nombre };
-          await sock.sendMessage(jid, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!` });
-          await mandarListaCantidad(sock, jid);
+          await mandarBienvenida(sock, jid, nombre);
         }
         return;
       }
       if(estado.paso === 'CANTIDAD') {
-        let cant = 0;
-        if(listaId.startsWith('cant_')) cant = parseInt(listaId.replace('cant_', ''));
-        else if(['1','2','3','4','5','6','7','8','9','10'].includes(t)) cant = parseInt(t);
-        else if(textoBoton.includes('persona')) cant = parseInt(textoBoton);
-        if(cant >= 1 && cant <= 10) {
-          estado.cantidad = cant;
+        if(['1','2','3','4','5','6','7','8','9','10'].includes(t)) {
+          estado.cantidad = parseInt(t);
           estado.paso = 'NOMBRES';
-          await sock.sendMessage(jid, { text: `Perfecto, son ${cant} personas = ${cant * PRECIO_POR_PERSONA} Bs.\n\nAhora pásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
+          await sock.sendMessage(jid, { text: `Perfecto, son ${estado.cantidad} personas = ${estado.cantidad * PRECIO_POR_PERSONA} Bs.\n\nAhora pásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
+          return;
+        } else {
+          await sock.sendMessage(jid, { text: `Escribe un número del 1 al 10 porfa 👇\nEj: 2` });
           return;
         }
       }
       if(estado.paso === 'NOMBRES') {
-        if(botonId || listaId) return;
         const nombres = texto.split(',').map(s => s.trim()).filter(Boolean);
         if(nombres.length === 0) return;
         estado.nombres = nombres;
         estado.paso = 'METODO';
-        await mandarBotonesMetodo(sock, jid);
+        await sock.sendMessage(jid, { text: `Listo, anoté: ${nombres.join(', ')}\n\n¿Como vas a pagar?\nEscribe:\n*1* para Por QR 📱\n*2* para En efectivo 💵` });
         return;
       }
       if(estado.paso === 'METODO') {
-        if(botonId === 'metodo_qr' || t === '1' || t === 'qr' || textoBoton.toLowerCase().includes('qr')) { await procesarPago(sock, jid, estado, 'QR'); return; }
-        if(botonId === 'metodo_efectivo' || t === '2' || t === 'efectivo' || textoBoton.toLowerCase().includes('efectivo')) { await procesarPago(sock, jid, estado, 'EFECTIVO'); return; }
+        if(t === '1' || t === 'qr') { await procesarPago(sock, jid, estado, 'QR'); return; }
+        if(t === '2' || t === 'efectivo') { await procesarPago(sock, jid, estado, 'EFECTIVO'); return; }
+        await sock.sendMessage(jid, { text: `Escribe *1* para QR o *2* para efectivo 👇` });
+        return;
       }
     } catch(e) { console.log('Error:', e.message); }
   });
