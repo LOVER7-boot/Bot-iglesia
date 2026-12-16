@@ -12,6 +12,7 @@ const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO';
 let lista = [];
 let estados = {};
 let codigoCounter = 1001;
+let intentandoVincular = false;
 
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
@@ -49,27 +50,42 @@ function generarQR(total, codigo) {
 }
 
 async function start() {
+  if(intentandoVincular) return;
+  intentandoVincular = true;
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia');
   const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') console.log('BOT IGLESIA CONECTADO!');
-    if(u.connection === 'close') setTimeout(start, 5000);
+    console.log('CONEXION:', u.connection);
+    if(u.connection === 'open') {
+      console.log('BOT IGLESIA CONECTADO!');
+      intentandoVincular = false;
+    }
+    if(u.connection === 'close') {
+      console.log('Conexion cerrada, reintentando en 10 seg...');
+      intentandoVincular = false;
+      setTimeout(start, 10000);
+    }
   });
+
   if(!state.creds.registered) {
     const numeroBot = process.env.BOT_NUMBER;
     console.log('NO REGISTRADO, PIDIENDO CODIGO PARA: ' + numeroBot);
-    const pedirCodigo = async () => {
-      try {
-        console.log('Intentando pedir codigo...');
-        const code = await sock.requestPairingCode(numeroBot);
-        console.log('TU CODIGO ES: ' + code);
-      } catch(e) {
-        console.log('ERROR PIDIENDO CODIGO: ' + e.message);
-        setTimeout(pedirCodigo, 10000);
+    // Esperar 15 seg a que el socket conecte antes de pedir codigo
+    setTimeout(async () => {
+      for(let intento = 1; intento <= 10; intento++) {
+        try {
+          console.log('Intento ' + intento + ' pidiendo codigo...');
+          const code = await sock.requestPairingCode(numeroBot);
+          console.log('TU CODIGO ES: ' + code);
+          console.log('Pon ese codigo en el celular 62617379');
+          break;
+        } catch(e) {
+          console.log('ERROR PIDIENDO CODIGO intento ' + intento + ': ' + e.message);
+          await new Promise(r => setTimeout(r, 15000));
+        }
       }
-    };
-    setTimeout(pedirCodigo, 8000);
+    }, 15000);
   } else {
     console.log('YA ESTA REGISTRADO, NO PIDO CODIGO');
   }
@@ -113,16 +129,7 @@ async function start() {
   async function procesarPago(sock, jid, estado, metodo) {
     const total = estado.cantidad * PRECIO_POR_PERSONA;
     const codigo = codigoCounter++;
-    const item = {
-      nombres: estado.nombres,
-      pagadorJid: jid,
-      pagadorNombre: estado.nombrePagador,
-      cantidad: estado.cantidad,
-      total: total,
-      metodo: metodo,
-      estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE',
-      codigo: codigo
-    };
+    const item = { nombres: estado.nombres, pagadorJid: jid, pagadorNombre: estado.nombrePagador, cantidad: estado.cantidad, total: total, metodo: metodo, estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE', codigo: codigo };
     lista.push(item);
     delete estados[jid];
     if(metodo === 'QR') {
