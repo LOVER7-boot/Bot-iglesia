@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
 const crypto = require('crypto');
@@ -12,6 +12,7 @@ let lista = [];
 let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
+let MI_JID = '';
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -42,42 +43,6 @@ function generarQR(total, codigo) {
   const linkQR = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(textoQR)}`;
   return { textoQR, linkQR };
 }
-
-// === DESENCRIPTAR VOTO V3 MANUAL CON AES-GCM ===
-function desencriptarVotoV3(encKey, pollUpdateMsg) {
-  try {
-    const vote = pollUpdateMsg?.vote || pollUpdateMsg;
-    const encPayloadB64 = vote?.encPayload;
-    const encIvB64 = vote?.encIv;
-    if(!encPayloadB64 || !encIvB64) { console.log('No hay encPayload/encIv'); return ''; }
-    const encPayload = Buffer.from(encPayloadB64, 'base64');
-    const encIv = Buffer.from(encIvB64, 'base64');
-    const authTag = encPayload.slice(-16);
-    const ciphertext = encPayload.slice(0, -16);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', encKey, encIv);
-    decipher.setAuthTag(authTag);
-    let decrypted = decipher.update(ciphertext, undefined, 'utf8');
-    decrypted += decipher.final('utf8');
-    console.log('VOTO DESENCRIPTADO RAW:', decrypted);
-    return decrypted;
-  } catch(e) {
-    console.log('Error desencriptar manual:', e.message);
-    return '';
-  }
-}
-function sacarOpcionDeTexto(texto) {
-  if(!texto) return '';
-  // El texto puede ser JSON o el hash o la opcion directa
-  try {
-    const j = JSON.parse(texto);
-    if(typeof j === 'string') return j;
-    if(j.selectedOptions) return j.selectedOptions[0] || '';
-    if(j.option) return j.option;
-    return texto;
-  } catch(e) {
-    return texto;
-  }
-}
 async function mandarEncuestaCantidad(sock, jid) {
   const miLlave = crypto.randomBytes(32);
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
@@ -96,7 +61,7 @@ async function start() {
   const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') console.log('BOT IGLESIA CONECTADO!');
+    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); }
     if(u.connection === 'close') setTimeout(start, 8000);
   });
   if(!state.creds.registered) {
@@ -119,27 +84,41 @@ async function start() {
 
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
+      console.log('VOTO RAW:', JSON.stringify(pollUpdateMsg).substring(0,800));
       let info = encuestas[pollId];
       if(!info) {
         const vals = Object.values(encuestas);
         info = vals.find(v => v.jid === jid);
       }
       if(!info || !info.encKey) { console.log('No tengo llave'); return; }
-      const raw = desencriptarVotoV3(info.encKey, pollUpdateMsg);
-      let opcion = sacarOpcionDeTexto(raw);
-      console.log('OPCION FINAL:', opcion);
-      // Si la opcion es un hash, buscar cual opcion corresponde por hash de opciones
-      if(opcion && opcion.length > 20) {
-        // Es hash, comparar con hashes de opciones
-        const opcionesPosibles = info.tipo === 'CANTIDAD' ? ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] : ['Por QR 📱','En efectivo 💵'];
-        for(let op of opcionesPosibles) {
-          const h = crypto.createHash('sha256').update(op).digest('base64');
-          if(h === opcion) { opcion = op; break; }
-          const h2 = crypto.createHash('sha256').update(op).digest('hex');
-          if(h2 === opcion) { opcion = op; break; }
+      let opcion = '';
+      // Llamada CORRECTA con 4 parametros: llave, voto, key de creacion, jid del creador
+      try {
+        const pollCreationKey = { id: pollId, remoteJid: jid, fromMe: true, participant: MI_JID };
+        console.log('Llamando decrypt con creator:', MI_JID);
+        const dec = decryptPollVote(info.encKey, pollUpdateMsg, pollCreationKey, MI_JID);
+        console.log('DECRYPT OK:', JSON.stringify(dec).substring(0,800));
+        if(dec) {
+          if(typeof dec === 'string') opcion = dec;
+          else if(Array.isArray(dec)) opcion = dec[0] || '';
+          else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || dec.selectedOption || '';
+          if(!opcion && dec.vote) opcion = dec.vote.selectedOptions?.[0] || '';
         }
-        console.log('OPCION DESPUES DE HASH:', opcion);
+      } catch(e) { console.log('Error decrypt 4 params:', e.message); }
+      // Si falla con 4, intentar con 3: llave, voto, key
+      if(!opcion) {
+        try {
+          const pollCreationKey2 = { id: pollId, remoteJid: jid, fromMe: true };
+          const dec2 = decryptPollVote(info.encKey, pollUpdateMsg, pollCreationKey2);
+          console.log('DECRYPT 3 params:', JSON.stringify(dec2).substring(0,500));
+          if(dec2) {
+            if(typeof dec2 === 'string') opcion = dec2;
+            else if(Array.isArray(dec2)) opcion = dec2[0] || '';
+            else opcion = dec2.selectedOptions?.[0] || dec2.vote?.selectedOptions?.[0] || '';
+          }
+        } catch(e) { console.log('Error decrypt 3 params:', e.message); }
       }
+      console.log('OPCION FINAL:', opcion);
       const estado = estados[jid];
       if(!estado || !opcion) return;
       if(estado.paso === 'CANTIDAD') {
