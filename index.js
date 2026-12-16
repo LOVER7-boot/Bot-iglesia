@@ -13,7 +13,7 @@ let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
-let intentosCodigo = 0;
+let MI_LID = '';
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -64,7 +64,6 @@ function hashToBase64(texto) {
   return crypto.createHash('sha256').update(texto).digest('base64');
 }
 async function start() {
-  // CAMBIO CLAVE: carpeta nueva para el 63604338, para no usar la sesion vieja del 62617379
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-636');
   const eraRegistradoAlInicio = !!state.creds.registered;
   console.log('Era registrado al inicio?', eraRegistradoAlInicio);
@@ -72,16 +71,20 @@ async function start() {
   const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); intentosCodigo = 0; }
+    if(u.connection === 'open') { 
+      console.log('BOT IGLESIA CONECTADO!'); 
+      MI_JID = sock.user?.id || ''; 
+      MI_LID = sock.user?.lid || ''; 
+      console.log('MI JID:', MI_JID); 
+      console.log('MI LID:', MI_LID); 
+      console.log('USER COMPLETO:', JSON.stringify(sock.user)); 
+      intentosCodigo = 0; 
+    }
     if(u.connection === 'close') {
       console.log('Conexion cerrada...');
       if(!eraRegistradoAlInicio) {
-        if(intentosCodigo < 3) {
-          console.log('Reintento en 15 seg, intento ' + (intentosCodigo+1) + ' de 3');
-          setTimeout(start, 15000);
-        } else {
-          console.log('Ya intente 3 veces, me detengo. Haz Redeploy para intentar de nuevo.');
-        }
+        if(intentosCodigo < 3) { console.log('Reintento en 15 seg'); setTimeout(start, 15000); }
+        else { console.log('Ya intente 3 veces, me detengo.'); }
       } else {
         console.log('Ya estaba vinculado, reinicio en 8 seg');
         setTimeout(start, 8000);
@@ -113,14 +116,17 @@ async function start() {
       if(!info || !info.encKey) return;
       if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
       let opcion = '';
-      const creadores = [MI_JID, sinDevice(MI_JID)];
-      const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt].filter(Boolean))];
+      // Ahora probamos con LID tambien como creador
+      const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), MI_LID?.replace(/:\d+@/, '@')].filter(Boolean))];
+      const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt, pollUpdateMsg.vote?.voterJid].filter(Boolean))];
+      console.log('Creadores a probar:', creadores);
+      console.log('Votantes a probar:', votantes);
       let exito = false;
       for(let creador of creadores) {
         for(let votante of votantes) {
           try {
             const dec = decryptPollVote(pollUpdateMsg.vote, { pollCreatorJid: creador, pollMsgId: pollId, pollEncKey: info.encKey, voterJid: votante });
-            console.log('DECRYPT OK CON:', creador, '|', votante);
+            console.log('DECRYPT OK CON:', creador, '|', votante, JSON.stringify(dec));
             const hashes = dec?.selectedOptions || [];
             const opcionesPosibles = info.tipo === 'CANTIDAD' ? ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] : ['Por QR 📱','En efectivo 💵'];
             for(let h of hashes) {
