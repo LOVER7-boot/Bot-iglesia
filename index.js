@@ -13,6 +13,7 @@ let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
+let intentosCodigo = 0;
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -67,16 +68,28 @@ async function start() {
   const { version } = await fetchLatestBaileysVersion();
   const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
-  let yaPidolCodigo = false;
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); }
-    if(u.connection === 'close') { console.log('Conexion cerrada, NO reinicio solo'); }
+    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); intentosCodigo = 0; }
+    if(u.connection === 'close') {
+      console.log('Conexion cerrada, reviso si necesito reiniciar...');
+      // Solo reiniciar si NO esta registrado (aun no vinculado)
+      if(!state.creds.registered) {
+        if(intentosCodigo < 3) {
+          console.log('Voy a reintentar en 15 segundos, intento ' + (intentosCodigo+1) + ' de 3');
+          setTimeout(start, 15000);
+        } else {
+          console.log('Ya intente 3 veces, me detengo para no bloquearte. Haz Redeploy para intentar de nuevo.');
+        }
+      } else {
+        console.log('Ya estaba vinculado, reinicio en 8 seg');
+        setTimeout(start, 8000);
+      }
+    }
   });
-  if(!state.creds.registered && !yaPidolCodigo) {
-    yaPidolCodigo = true;
+  if(!state.creds.registered) {
     const numeroBot = process.env.BOT_NUMBER;
     setTimeout(async () => {
-      try { const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
+      try { intentosCodigo++; const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
     }, 5000);
   }
   app.post('/webhook-pago', async (req, res) => {
