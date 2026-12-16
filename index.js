@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
 const crypto = require('crypto');
@@ -13,8 +13,6 @@ let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
-let MI_LID = '';
-let intentosCodigo = 0;
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -46,94 +44,38 @@ function generarQR(total, codigo) {
   return { textoQR, linkQR };
 }
 async function mandarEncuestaCantidad(sock, jid) {
-  const miLlave = crypto.randomBytes(32);
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: miLlave, valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'], nombre: '¿Para cuántas personas vas a pagar?' };
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1 } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] };
   console.log('Encuesta CANTIDAD creada, id:', enviado.key.id);
 }
 async function mandarEncuestaMetodo(sock, jid) {
-  const miLlave = crypto.randomBytes(32);
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', encKey: miLlave, valores: ['Por QR 📱','En efectivo 💵'], nombre: '¿Cómo vas a pagar?' };
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1 } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'] };
   console.log('Encuesta METODO creada, id:', enviado.key.id);
+}
+function hashOpcion(op) {
+  return crypto.createHash('sha256').update(op).digest('base64');
 }
 function sinDevice(jid) {
   if(!jid) return jid;
   return jid.replace(/:\d+@/, '@');
-}
-function hashToBase64(texto) {
-  return crypto.createHash('sha256').update(texto).digest('base64');
-}
-function aBytes(x) {
-  if(!x) return x;
-  if(Buffer.isBuffer(x)) return x;
-  if(typeof x === 'string') { try { return Buffer.from(x, 'base64'); } catch(e) { return Buffer.from(x); } }
-  if(x instanceof Uint8Array) return Buffer.from(x);
-  if(typeof x === 'object') {
-    try {
-      if(Array.isArray(x)) return Buffer.from(x);
-      const vals = Object.values(x);
-      if(vals.length > 0 && typeof vals[0] === 'number') return Buffer.from(vals);
-    } catch(e) {}
-  }
-  return x;
 }
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-626');
   const eraRegistradoAlInicio = !!state.creds.registered;
   console.log('Era registrado al inicio?', eraRegistradoAlInicio);
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ 
-    logger: pino({level:'silent'}), 
-    auth: state, 
-    printQRInTerminal: false, 
-    syncFullHistory: false, 
-    version, 
-    browser: Browsers.macOS('Chrome'),
-    emitOwnEvents: true,
-    getMessage: async (key) => {
-      const info = encuestas[key.id];
-      if(!info) return undefined;
-      console.log('getMessage pedido para', key.id, 'devolviendo creacion');
-      return {
-        message: {
-          pollCreationMessage: {
-            name: info.nombre,
-            options: info.valores.map(v => ({ optionName: v })),
-            selectableCount: 1,
-            pollEncKey: info.encKey,
-            pollType: 0
-          }
-        }
-      };
-    }
-  });
+  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') { 
-      console.log('BOT IGLESIA CONECTADO!'); 
-      MI_JID = sock.user?.id || ''; 
-      MI_LID = sock.user?.lid || ''; 
-      console.log('MI JID:', MI_JID); 
-      console.log('MI LID:', MI_LID); 
-      intentosCodigo = 0; 
-    }
-    if(u.connection === 'close') {
-      console.log('Conexion cerrada...');
-      if(!eraRegistradoAlInicio) {
-        if(intentosCodigo < 3) { console.log('Reintento en 15 seg'); setTimeout(start, 15000); }
-        else { console.log('Ya intente 3 veces, me detengo.'); }
-      } else {
-        console.log('Ya estaba vinculado, reinicio en 8 seg');
-        setTimeout(start, 8000);
-      }
-    }
+    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); }
+    if(u.connection === 'close') { console.log('Conexion cerrada, reinicio en 8 seg'); setTimeout(start, 8000); }
   });
   if(!eraRegistradoAlInicio) {
     const numeroBot = process.env.BOT_NUMBER;
     console.log('Pidiendo codigo para:', numeroBot);
     setTimeout(async () => {
-      try { intentosCodigo++; const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
+      try { const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
     }, 5000);
   }
   app.post('/webhook-pago', async (req, res) => {
@@ -147,43 +89,26 @@ async function start() {
       res.json({ok:true});
     } catch(e) { res.json({ok:false}); }
   });
-  async function procesarVoto(jid, pollUpdateMsg, pollId, voterRaw, keyInfo) {
+  async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
       const pollMsgIdReal = pollUpdateMsg?.pollCreationMessageKey?.id || pollId;
       let info = encuestas[pollMsgIdReal] || encuestas[pollId];
       if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
-      if(!info) return;
-      if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
-      const votoRaw = pollUpdateMsg.vote;
-      const votoCorregido = { encPayload: aBytes(votoRaw.encPayload), encIv: aBytes(votoRaw.encIv) };
-      console.log('Voto corregido payload largo:', votoCorregido.encPayload?.length, 'iv largo:', votoCorregido.encIv?.length);
+      if(!info) { console.log('No tengo info para', pollMsgIdReal); return; }
+      // AQUI ESTA EL TRUCO: vote.selectedOptions YA VIENE con el hash, no hay que desencriptar
+      const seleccionados = pollUpdateMsg?.vote?.selectedOptions || [];
+      console.log('SelectedOptions que llegaron:', seleccionados);
+      console.log('Opciones posibles y sus hash:');
+      info.valores.forEach(v => console.log(v, '->', hashOpcion(v)));
       let opcion = '';
-      const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), pollUpdateMsg.pollCreationMessageKey?.remoteJid, pollUpdateMsg.pollCreationMessageKey?.remoteJidAlt].filter(Boolean))];
-      const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt].filter(Boolean))];
-      console.log('Creadores:', creadores);
-      console.log('Votantes:', votantes);
-      let exito = false;
-      for(let creador of creadores) {
-        for(let votante of votantes) {
-          try {
-            const dec = decryptPollVote(votoCorregido, { pollCreatorJid: creador, pollMsgId: pollMsgIdReal, pollEncKey: aBytes(info.encKey), voterJid: votante });
-            console.log('DECRYPT OK CON', creador, '|', votante, JSON.stringify(dec));
-            const hashes = dec?.selectedOptions || [];
-            const opcionesPosibles = info.valores || (info.tipo === 'CANTIDAD' ? ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] : ['Por QR 📱','En efectivo 💵']);
-            for(let h of hashes) {
-              let hStr = '';
-              try { if(Buffer.isBuffer(h)) hStr = h.toString('base64'); else if(typeof h === 'string') hStr = h; else hStr = Buffer.from(h).toString('base64'); } catch(e2) { hStr = String(h); }
-              for(let op of opcionesPosibles) {
-                if(hStr === hashToBase64(op) || hStr === op) { opcion = op; break; }
-              }
-              if(opcion) break;
-              if(typeof h === 'string' && h.length < 25) opcion = h;
-            }
-            exito = true;
-            break;
-          } catch(e) { console.log('Fallo', creador, '|', votante, e.message); }
+      for(let sel of seleccionados) {
+        const selStr = Buffer.isBuffer(sel) ? sel.toString('base64') : String(sel);
+        for(let op of info.valores) {
+          if(selStr === hashOpcion(op) || selStr === op) { opcion = op; break; }
         }
-        if(exito) break;
+        if(opcion) break;
+        // Si viene texto directo
+        if(selStr.length < 25 && info.valores.includes(selStr)) opcion = selStr;
       }
       console.log('OPCION FINAL:', opcion);
       const estado = estados[jid] || estados[sinDevice(jid)] || estados[Object.keys(estados)[0]];
@@ -206,13 +131,11 @@ async function start() {
       for(let up of updates) {
         if(!up.update.pollUpdates) continue;
         for(let pu of up.update.pollUpdates) {
-          console.log('PollUpdate entero:', JSON.stringify(pu).substring(0,800));
           const pollId = pu.pollUpdateMessageKey?.id || up.key.id;
           let jid = up.key.remoteJidAlt || up.key.remoteJid;
-          let voter = up.key.participantAlt || up.key.participant || up.key.remoteJidAlt || up.key.remoteJid;
           let estadoJid = jid;
           if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId, voter, up.key);
+          await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId);
         }
       }
     } catch(e) { console.log('Error poll update:', e.message); }
@@ -220,20 +143,12 @@ async function start() {
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       for(let m of messages) {
-        if(m.key.fromMe && m.message?.pollCreationMessage) {
-          const idEncuesta = m.key.id;
-          const llaveReal = m.message.pollCreationMessage.pollEncKey;
-          console.log('CAPTURE LLAVE REAL para', idEncuesta, 'llaveReal?', !!llaveReal);
-          if(encuestas[idEncuesta]) { encuestas[idEncuesta].llaveReal = llaveReal; encuestas[idEncuesta].encKey = llaveReal; }
-          continue;
-        }
         if(m.message?.pollUpdateMessage) {
           const pollId = m.message.pollUpdateMessage.pollCreationMessageKey?.id || '';
           let jid = m.key.remoteJidAlt || m.key.remoteJid;
-          let voter = m.key.participantAlt || m.key.participant || m.key.remoteJidAlt || m.key.remoteJid;
           let estadoJid = jid;
           if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId, voter, m.key);
+          await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId);
           continue;
         }
       }
@@ -260,7 +175,6 @@ async function start() {
       const m = messages[0];
       if(!m.message || m.key.fromMe) return;
       if(m.message.pollUpdateMessage) return;
-      if(m.message.pollCreationMessage) return;
       let texto = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
       if(m.message.extendedTextMessage?.text) texto = m.message.extendedTextMessage.text.trim();
       let t = texto.toLowerCase().trim();
