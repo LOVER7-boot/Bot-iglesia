@@ -78,7 +78,6 @@ async function start() {
       MI_LID = sock.user?.lid || ''; 
       console.log('MI JID:', MI_JID); 
       console.log('MI LID:', MI_LID); 
-      console.log('USER COMPLETO:', JSON.stringify(sock.user)); 
       intentosCodigo = 0; 
     }
     if(u.connection === 'close') {
@@ -112,20 +111,21 @@ async function start() {
   });
   async function procesarVoto(jid, pollUpdateMsg, pollId, voterRaw, keyInfo) {
     try {
-      let info = encuestas[pollId];
+      // CORRECCION CLAVE: el pollMsgId es el ID de CREACION, no el ID del voto
+      const pollMsgIdReal = pollUpdateMsg?.pollCreationMessageKey?.id || pollId;
+      console.log('PollId que llego:', pollId, 'PollMsgId REAL (creacion):', pollMsgIdReal);
+      let info = encuestas[pollMsgIdReal] || encuestas[pollId];
       if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
-      if(!info || !info.encKey) return;
+      if(!info || !info.encKey) { console.log('No tengo llave para', pollMsgIdReal); return; }
       if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
       let opcion = '';
       const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID)].filter(Boolean))];
       const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt].filter(Boolean))];
-      console.log('Creadores a probar:', creadores);
-      console.log('Votantes a probar:', votantes);
       let exito = false;
       for(let creador of creadores) {
         for(let votante of votantes) {
           try {
-            const dec = decryptPollVote(pollUpdateMsg.vote, { pollCreatorJid: creador, pollMsgId: pollId, pollEncKey: info.encKey, voterJid: votante });
+            const dec = decryptPollVote(pollUpdateMsg.vote, { pollCreatorJid: creador, pollMsgId: pollMsgIdReal, pollEncKey: info.encKey, voterJid: votante });
             console.log('DECRYPT OK CON:', creador, '|', votante, JSON.stringify(dec));
             const hashes = dec?.selectedOptions || [];
             const opcionesPosibles = info.tipo === 'CANTIDAD' ? ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] : ['Por QR 📱','En efectivo 💵'];
