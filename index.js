@@ -44,13 +44,15 @@ function generarQR(total, codigo) {
   return { textoQR, linkQR };
 }
 async function mandarEncuestaCantidad(sock, jid) {
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1 } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] };
+  const miLlave = crypto.randomBytes(32);
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'], nombre: '¿Para cuántas personas vas a pagar?', encKey: miLlave };
   console.log('Encuesta CANTIDAD creada, id:', enviado.key.id);
 }
 async function mandarEncuestaMetodo(sock, jid) {
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1 } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'] };
+  const miLlave = crypto.randomBytes(32);
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1, pollEncKey: miLlave } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'], nombre: '¿Cómo vas a pagar?', encKey: miLlave };
   console.log('Encuesta METODO creada, id:', enviado.key.id);
 }
 function hashOpcion(op) {
@@ -65,7 +67,29 @@ async function start() {
   const eraRegistradoAlInicio = !!state.creds.registered;
   console.log('Era registrado al inicio?', eraRegistradoAlInicio);
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
+  const sock = makeWASocket({ 
+    logger: pino({level:'silent'}), 
+    auth: state, 
+    printQRInTerminal: false, 
+    syncFullHistory: false, 
+    version, 
+    browser: Browsers.macOS('Chrome'),
+    getMessage: async (key) => {
+      const info = encuestas[key.id];
+      if(!info) return undefined;
+      console.log('getMessage pedido para', key.id);
+      return {
+        message: {
+          pollCreationMessage: {
+            name: info.nombre,
+            options: info.valores.map(v => ({ optionName: v })),
+            selectableCount: 1,
+            pollEncKey: info.encKey
+          }
+        }
+      };
+    }
+  });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
     if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); }
@@ -95,11 +119,8 @@ async function start() {
       let info = encuestas[pollMsgIdReal] || encuestas[pollId];
       if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
       if(!info) { console.log('No tengo info para', pollMsgIdReal); return; }
-      // AQUI ESTA EL TRUCO: vote.selectedOptions YA VIENE con el hash, no hay que desencriptar
       const seleccionados = pollUpdateMsg?.vote?.selectedOptions || [];
       console.log('SelectedOptions que llegaron:', seleccionados);
-      console.log('Opciones posibles y sus hash:');
-      info.valores.forEach(v => console.log(v, '->', hashOpcion(v)));
       let opcion = '';
       for(let sel of seleccionados) {
         const selStr = Buffer.isBuffer(sel) ? sel.toString('base64') : String(sel);
@@ -107,7 +128,6 @@ async function start() {
           if(selStr === hashOpcion(op) || selStr === op) { opcion = op; break; }
         }
         if(opcion) break;
-        // Si viene texto directo
         if(selStr.length < 25 && info.valores.includes(selStr)) opcion = selStr;
       }
       console.log('OPCION FINAL:', opcion);
