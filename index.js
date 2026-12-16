@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
 const crypto = require('crypto');
@@ -43,7 +43,41 @@ function generarQR(total, codigo) {
   return { textoQR, linkQR };
 }
 
-// === CREAR ENCUESTA CON MI PROPIA LLAVE ===
+// === DESENCRIPTAR VOTO V3 MANUAL CON AES-GCM ===
+function desencriptarVotoV3(encKey, pollUpdateMsg) {
+  try {
+    const vote = pollUpdateMsg?.vote || pollUpdateMsg;
+    const encPayloadB64 = vote?.encPayload;
+    const encIvB64 = vote?.encIv;
+    if(!encPayloadB64 || !encIvB64) { console.log('No hay encPayload/encIv'); return ''; }
+    const encPayload = Buffer.from(encPayloadB64, 'base64');
+    const encIv = Buffer.from(encIvB64, 'base64');
+    const authTag = encPayload.slice(-16);
+    const ciphertext = encPayload.slice(0, -16);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', encKey, encIv);
+    decipher.setAuthTag(authTag);
+    let decrypted = decipher.update(ciphertext, undefined, 'utf8');
+    decrypted += decipher.final('utf8');
+    console.log('VOTO DESENCRIPTADO RAW:', decrypted);
+    return decrypted;
+  } catch(e) {
+    console.log('Error desencriptar manual:', e.message);
+    return '';
+  }
+}
+function sacarOpcionDeTexto(texto) {
+  if(!texto) return '';
+  // El texto puede ser JSON o el hash o la opcion directa
+  try {
+    const j = JSON.parse(texto);
+    if(typeof j === 'string') return j;
+    if(j.selectedOptions) return j.selectedOptions[0] || '';
+    if(j.option) return j.option;
+    return texto;
+  } catch(e) {
+    return texto;
+  }
+}
 async function mandarEncuestaCantidad(sock, jid) {
   const miLlave = crypto.randomBytes(32);
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
@@ -85,30 +119,27 @@ async function start() {
 
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
-      console.log('VOTO RECIBIDO pollId:', pollId);
       let info = encuestas[pollId];
       if(!info) {
         const vals = Object.values(encuestas);
         info = vals.find(v => v.jid === jid);
-        console.log('Buscando por jid, encontrada:', info ? info.tipo : 'NO');
-      } else {
-        console.log('Encontrada por pollId:', info.tipo, 'tengo llave:', info.encKey ? 'SI' : 'NO');
       }
-      if(!info || !info.encKey) { console.log('No tengo llave para desencriptar'); return; }
-      let opcion = '';
-      try {
-        const dec = decryptPollVote(info.encKey, pollUpdateMsg);
-        console.log('DECRYPT:', JSON.stringify(dec));
-        if(dec) {
-          if(typeof dec === 'string') opcion = dec;
-          else if(Array.isArray(dec)) opcion = dec[0] || '';
-          else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || dec[0] || '';
-          // A veces viene como objeto con selectedOptions encriptados, intentar de nuevo
-          if(!opcion && dec.vote) opcion = dec.vote.selectedOptions?.[0] || '';
+      if(!info || !info.encKey) { console.log('No tengo llave'); return; }
+      const raw = desencriptarVotoV3(info.encKey, pollUpdateMsg);
+      let opcion = sacarOpcionDeTexto(raw);
+      console.log('OPCION FINAL:', opcion);
+      // Si la opcion es un hash, buscar cual opcion corresponde por hash de opciones
+      if(opcion && opcion.length > 20) {
+        // Es hash, comparar con hashes de opciones
+        const opcionesPosibles = info.tipo === 'CANTIDAD' ? ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'] : ['Por QR 📱','En efectivo 💵'];
+        for(let op of opcionesPosibles) {
+          const h = crypto.createHash('sha256').update(op).digest('base64');
+          if(h === opcion) { opcion = op; break; }
+          const h2 = crypto.createHash('sha256').update(op).digest('hex');
+          if(h2 === opcion) { opcion = op; break; }
         }
-      } catch(e) { console.log('Error decrypt:', e.message); }
-      // Si decrypt devuelve el hash, intentar con getPollUpdate de Baileys
-      console.log('OPCION DESENCRIPTADA:', opcion);
+        console.log('OPCION DESPUES DE HASH:', opcion);
+      }
       const estado = estados[jid];
       if(!estado || !opcion) return;
       if(estado.paso === 'CANTIDAD') {
