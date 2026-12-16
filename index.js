@@ -4,12 +4,10 @@ const express = require('express');
 const app = express();
 app.use(express.json());
 
-// === CONFIG IGLESIA - CAMBIA AQUI ===
-const PRECIO_POR_PERSONA = 10; // 10 Bs
-const NOMBRE_EVENTO = 'Campamento'; // Cambia a Cena Navideña cuando quieras
-const NUMERO_TESORERO = '59163604338@s.whatsapp.net'; // El que confirma efectivo
-const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO'; // Te explico abajo como sacarlo
-// ====================================
+const PRECIO_POR_PERSONA = 10;
+const NOMBRE_EVENTO = 'Campamento';
+const NUMERO_TESORERO = '59163604338@s.whatsapp.net';
+const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO';
 
 let lista = [];
 let estados = {};
@@ -87,7 +85,6 @@ async function start() {
         if(!estado) continue;
         const voto = up.update.pollUpdates[0];
         const opcion = voto.pollUpdateMessage?.vote?.selectedOptions?.[0] || '';
-        console.log('VOTO de', jid, 'opcion:', opcion);
         if(estado.paso === 'CANTIDAD') {
           const cant = parseInt(opcion);
           if(cant >= 1 && cant <= 10) {
@@ -96,11 +93,8 @@ async function start() {
             await sock.sendMessage(jid, { text: `Perfecto, son ${cant} personas = ${cant * PRECIO_POR_PERSONA} Bs.\n\nAhora pásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
           }
         } else if(estado.paso === 'METODO') {
-          if(opcion.toLowerCase().includes('qr')) {
-            await procesarPago(sock, jid, estado, 'QR');
-          } else if(opcion.toLowerCase().includes('efectivo')) {
-            await procesarPago(sock, jid, estado, 'EFECTIVO');
-          }
+          if(opcion.toLowerCase().includes('qr')) await procesarPago(sock, jid, estado, 'QR');
+          else if(opcion.toLowerCase().includes('efectivo')) await procesarPago(sock, jid, estado, 'EFECTIVO');
         }
       }
     } catch(e) { console.log('Error poll:', e.message); }
@@ -121,7 +115,6 @@ async function start() {
     };
     lista.push(item);
     delete estados[jid];
-
     if(metodo === 'QR') {
       const qr = generarQR(total, codigo);
       await sock.sendMessage(jid, { image: { url: qr.linkQR }, caption: `Aquí está tu QR para pagar ${total} Bs (${estado.cantidad} personas x ${PRECIO_POR_PERSONA} Bs)\n\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\nCuando pagues, te confirmo solo y te pongo en la lista como Pagado ✅` });
@@ -143,7 +136,6 @@ async function start() {
       const jid = m.key.remoteJid;
       const esGrupo = jid.endsWith('@g.us');
       const nombre = m.pushName || 'Usuario';
-
       if(esGrupo && t.includes('quiero pagar')) {
         const jidPrivado = m.key.participantAlt || m.key.participant;
         if(jidPrivado) {
@@ -154,9 +146,7 @@ async function start() {
         }
         return;
       }
-
       if(esGrupo) return;
-
       if(texto.startsWith('!confirmar')) {
         const codigo = texto.split(' ')[1];
         const item = lista.find(x => x.codigo == codigo);
@@ -182,7 +172,6 @@ async function start() {
         await sock.sendMessage(jid, { text: textoLista() });
         return;
       }
-
       const estado = estados[jid];
       if(!estado) {
         if(t === 'quiero pagar' || t === 'pagar' || t === 'hola') {
@@ -193,7 +182,6 @@ async function start() {
         }
         return;
       }
-
       if(estado.paso === 'CANTIDAD' && ['1','2','3','4','5','6','7','8','9','10'].includes(t)) {
         estado.cantidad = parseInt(t);
         estado.paso = 'NOMBRES';
@@ -216,9 +204,8 @@ async function start() {
       }
     } catch(e) { console.log('Error:', e.message); }
   });
-
-  const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => console.log('Servidor webhook en', PORT));
 }
 start();
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log('Servidor webhook en', PORT));
 setInterval(()=>{}, 10000);
