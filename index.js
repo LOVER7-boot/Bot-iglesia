@@ -14,6 +14,7 @@ let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
 let MI_LID = '';
+let intentosCodigo = 0;
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -116,9 +117,8 @@ async function start() {
       if(!info || !info.encKey) return;
       if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
       let opcion = '';
-      // Ahora probamos con LID tambien como creador
-      const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), MI_LID?.replace(/:\d+@/, '@')].filter(Boolean))];
-      const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt, pollUpdateMsg.vote?.voterJid].filter(Boolean))];
+      const creadores = [...new Set([MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID)].filter(Boolean))];
+      const votantes = [...new Set([voterRaw, sinDevice(voterRaw), jid, sinDevice(jid), keyInfo?.remoteJid, keyInfo?.remoteJidAlt, keyInfo?.participant, keyInfo?.participantAlt].filter(Boolean))];
       console.log('Creadores a probar:', creadores);
       console.log('Votantes a probar:', votantes);
       let exito = false;
