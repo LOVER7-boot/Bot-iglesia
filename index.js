@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
 const crypto = require('crypto');
@@ -13,6 +13,7 @@ let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
+let MI_LID = '';
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -46,53 +47,46 @@ function generarQR(total, codigo) {
 async function mandarEncuestaCantidad(sock, jid) {
   const miLlave = crypto.randomBytes(32);
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'], nombre: '¿Para cuántas personas vas a pagar?', encKey: miLlave };
-  console.log('Encuesta CANTIDAD creada, id:', enviado.key.id);
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'], encKey: miLlave };
+  console.log('Encuesta CANTIDAD creada, id:', enviado.key.id, 'llave:', miLlave.toString('base64'));
 }
 async function mandarEncuestaMetodo(sock, jid) {
   const miLlave = crypto.randomBytes(32);
   const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'], nombre: '¿Cómo vas a pagar?', encKey: miLlave };
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'], encKey: miLlave };
   console.log('Encuesta METODO creada, id:', enviado.key.id);
-}
-function hashOpcion(op) {
-  return crypto.createHash('sha256').update(op).digest('base64');
 }
 function sinDevice(jid) {
   if(!jid) return jid;
   return jid.replace(/:\d+@/, '@');
+}
+function hashOpcion(op) {
+  return crypto.createHash('sha256').update(op).digest('base64');
+}
+// CORRECCION FINAL: convierte bien cualquier forma de bytes que mande Baileys
+function aBytes(x) {
+  if(!x) return x;
+  if(Buffer.isBuffer(x)) return x;
+  if(typeof x === 'string') { try { return Buffer.from(x, 'base64'); } catch(e) { return Buffer.from(x); } }
+  if(x instanceof Uint8Array) return Buffer.from(x);
+  if(typeof x === 'object') {
+    if(x.type === 'Buffer' && Array.isArray(x.data)) return Buffer.from(x.data);
+    if(Array.isArray(x)) return Buffer.from(x);
+    if(Array.isArray(x.data)) return Buffer.from(x.data);
+    const vals = Object.values(x);
+    if(vals.length > 0 && vals.every(v => typeof v === 'number')) return Buffer.from(vals);
+  }
+  return x;
 }
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-626');
   const eraRegistradoAlInicio = !!state.creds.registered;
   console.log('Era registrado al inicio?', eraRegistradoAlInicio);
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ 
-    logger: pino({level:'silent'}), 
-    auth: state, 
-    printQRInTerminal: false, 
-    syncFullHistory: false, 
-    version, 
-    browser: Browsers.macOS('Chrome'),
-    getMessage: async (key) => {
-      const info = encuestas[key.id];
-      if(!info) return undefined;
-      console.log('getMessage pedido para', key.id);
-      return {
-        message: {
-          pollCreationMessage: {
-            name: info.nombre,
-            options: info.valores.map(v => ({ optionName: v })),
-            selectableCount: 1,
-            pollEncKey: info.encKey
-          }
-        }
-      };
-    }
-  });
+  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); }
+    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; MI_LID = sock.user?.lid || ''; console.log('MI JID:', MI_JID); console.log('MI LID:', MI_LID); }
     if(u.connection === 'close') { console.log('Conexion cerrada, reinicio en 8 seg'); setTimeout(start, 8000); }
   });
   if(!eraRegistradoAlInicio) {
@@ -113,22 +107,56 @@ async function start() {
       res.json({ok:true});
     } catch(e) { res.json({ok:false}); }
   });
-  async function procesarVoto(jid, pollUpdateMsg, pollId) {
+  async function procesarVoto(jid, pollUpdateMsg, pollId, keyUpdate) {
     try {
       const pollMsgIdReal = pollUpdateMsg?.pollCreationMessageKey?.id || pollId;
       let info = encuestas[pollMsgIdReal] || encuestas[pollId];
       if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
       if(!info) { console.log('No tengo info para', pollMsgIdReal); return; }
-      const seleccionados = pollUpdateMsg?.vote?.selectedOptions || [];
-      console.log('SelectedOptions que llegaron:', seleccionados);
+      if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
+      const votoRaw = pollUpdateMsg.vote;
+      // Si ya viene selectedOptions, usarlo directo
       let opcion = '';
-      for(let sel of seleccionados) {
-        const selStr = Buffer.isBuffer(sel) ? sel.toString('base64') : String(sel);
-        for(let op of info.valores) {
-          if(selStr === hashOpcion(op) || selStr === op) { opcion = op; break; }
+      const selDirecto = votoRaw.selectedOptions || [];
+      if(selDirecto.length > 0) {
+        console.log('Viene selectedOptions directo:', selDirecto);
+        for(let sel of selDirecto) {
+          const selStr = Buffer.isBuffer(sel) ? sel.toString('base64') : String(sel);
+          for(let op of info.valores) { if(selStr === hashOpcion(op) || selStr === op) { opcion = op; break; } }
+          if(opcion) break;
         }
-        if(opcion) break;
-        if(selStr.length < 25 && info.valores.includes(selStr)) opcion = selStr;
+        if(opcion) console.log('OPCION POR selectedOptions directo:', opcion);
+      }
+      if(!opcion) {
+        // Si no, desencriptar con conversion correcta
+        const votoCorregido = { encPayload: aBytes(votoRaw.encPayload), encIv: aBytes(votoRaw.encIv) };
+        console.log('Payload corregido tipo:', Buffer.isBuffer(votoCorregido.encPayload), 'largo:', votoCorregido.encPayload?.length, 'Iv largo:', votoCorregido.encIv?.length);
+        console.log('Llave largo:', aBytes(info.encKey)?.length);
+        // Primer intento con los datos exactos del mensaje
+        const creadorExacto = pollUpdateMsg.pollCreationMessageKey?.remoteJid || MI_LID || MI_JID;
+        const votanteExacto = keyUpdate?.remoteJid || keyUpdate?.remoteJidAlt || jid;
+        console.log('Creador exacto:', creadorExacto, 'Votante exacto:', votanteExacto);
+        const creadores = [...new Set([creadorExacto, MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), pollUpdateMsg.pollCreationMessageKey?.remoteJidAlt].filter(Boolean))];
+        const votantes = [...new Set([votanteExacto, sinDevice(votanteExacto), jid, sinDevice(jid), keyUpdate?.remoteJidAlt, keyUpdate?.participant, keyUpdate?.participantAlt].filter(Boolean))];
+        let exito = false;
+        for(let creador of creadores) {
+          for(let votante of votantes) {
+            try {
+              const dec = decryptPollVote(votoCorregido, { pollCreatorJid: creador, pollMsgId: pollMsgIdReal, pollEncKey: aBytes(info.encKey), voterJid: votante });
+              console.log('DECRYPT OK CON', creador, '|', votante, JSON.stringify(dec));
+              const hashes = dec?.selectedOptions || [];
+              for(let h of hashes) {
+                let hStr = '';
+                try { if(Buffer.isBuffer(h)) hStr = h.toString('base64'); else if(typeof h === 'string') hStr = h; else hStr = Buffer.from(aBytes(h)).toString('base64'); } catch(e2) { hStr = String(h); }
+                for(let op of info.valores) { if(hStr === hashOpcion(op) || hStr === op) { opcion = op; break; } }
+                if(opcion) break;
+              }
+              exito = true;
+              break;
+            } catch(e) { console.log('Fallo', creador, '|', votante, e.message); }
+          }
+          if(exito) break;
+        }
       }
       console.log('OPCION FINAL:', opcion);
       const estado = estados[jid] || estados[sinDevice(jid)] || estados[Object.keys(estados)[0]];
@@ -155,7 +183,7 @@ async function start() {
           let jid = up.key.remoteJidAlt || up.key.remoteJid;
           let estadoJid = jid;
           if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId);
+          await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId, up.key);
         }
       }
     } catch(e) { console.log('Error poll update:', e.message); }
@@ -168,7 +196,7 @@ async function start() {
           let jid = m.key.remoteJidAlt || m.key.remoteJid;
           let estadoJid = jid;
           if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId);
+          await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId, m.key);
           continue;
         }
       }
