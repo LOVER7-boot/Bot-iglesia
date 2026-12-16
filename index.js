@@ -1,7 +1,6 @@
-const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
-const crypto = require('crypto');
 const app = express();
 app.use(express.json());
 const PRECIO_POR_PERSONA = 10;
@@ -10,10 +9,9 @@ const NUMERO_TESORERO = '59162617379@s.whatsapp.net';
 const ID_GRUPO_IGLESIA = 'PON_AQUI_EL_ID_DEL_GRUPO';
 let lista = [];
 let estados = {};
-let encuestas = {};
 let codigoCounter = 1001;
-let MI_JID = '';
-let MI_LID = '';
+let intentosCodigo = 0;
+let yaPidolCodigo = false;
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -44,68 +42,71 @@ function generarQR(total, codigo) {
   const linkQR = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(textoQR)}`;
   return { textoQR, linkQR };
 }
-async function mandarEncuestaCantidad(sock, jid) {
-  const miLlave = crypto.randomBytes(32);
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', valores: ['1 persona','2 personas','3 personas','4 personas','5 personas','6 personas','7 personas','8 personas','9 personas','10 personas'], nombre: '¿Para cuántas personas vas a pagar?', encKey: miLlave };
-  console.log('Encuesta CANTIDAD creada, id:', enviado.key.id);
+async function mandarListaCantidad(sock, jid) {
+  await sock.sendMessage(jid, {
+    text: `¿Para cuántas personas vas a pagar?\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.\n\nToca *Elegir* y elige una opción 👇`,
+    footer: `${NOMBRE_EVENTO} - Iglesia`,
+    buttonText: 'Elegir 👇',
+    sections: [{
+      title: 'Cantidad de personas',
+      rows: [
+        { title: '1 persona', description: '10 Bs', rowId: 'cant_1' },
+        { title: '2 personas', description: '20 Bs', rowId: 'cant_2' },
+        { title: '3 personas', description: '30 Bs', rowId: 'cant_3' },
+        { title: '4 personas', description: '40 Bs', rowId: 'cant_4' },
+        { title: '5 personas', description: '50 Bs', rowId: 'cant_5' },
+        { title: '6 personas', description: '60 Bs', rowId: 'cant_6' },
+        { title: '7 personas', description: '70 Bs', rowId: 'cant_7' },
+        { title: '8 personas', description: '80 Bs', rowId: 'cant_8' },
+        { title: '9 personas', description: '90 Bs', rowId: 'cant_9' },
+        { title: '10 personas', description: '100 Bs', rowId: 'cant_10' }
+      ]
+    }]
+  });
+  console.log('Lista CANTIDAD enviada');
 }
-async function mandarEncuestaMetodo(sock, jid) {
-  const miLlave = crypto.randomBytes(32);
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1, pollEncKey: miLlave } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', valores: ['Por QR 📱','En efectivo 💵'], nombre: '¿Cómo vas a pagar?', encKey: miLlave };
-  console.log('Encuesta METODO creada, id:', enviado.key.id);
-}
-function sinDevice(jid) {
-  if(!jid) return jid;
-  return jid.replace(/:\d+@/, '@');
-}
-function hashOpcion(op) {
-  return crypto.createHash('sha256').update(op).digest('base64');
-}
-function aBytes(x) {
-  if(!x) return x;
-  if(Buffer.isBuffer(x)) return x;
-  if(typeof x === 'string') { try { return Buffer.from(x, 'base64'); } catch(e) { return Buffer.from(x); } }
-  if(x instanceof Uint8Array) return Buffer.from(x);
-  if(typeof x === 'object') {
-    if(x.type === 'Buffer' && Array.isArray(x.data)) return Buffer.from(x.data);
-    if(Array.isArray(x)) return Buffer.from(x);
-    if(Array.isArray(x.data)) return Buffer.from(x.data);
-    const vals = Object.values(x);
-    if(vals.length > 0 && vals.every(v => typeof v === 'number')) return Buffer.from(vals);
-  }
-  return x;
+async function mandarBotonesMetodo(sock, jid) {
+  await sock.sendMessage(jid, {
+    text: '¿Cómo vas a pagar?',
+    footer: `${NOMBRE_EVENTO} - Iglesia`,
+    buttons: [
+      { buttonId: 'metodo_qr', buttonText: { displayText: 'Por QR 📱' }, type: 1 },
+      { buttonId: 'metodo_efectivo', buttonText: { displayText: 'En efectivo 💵' }, type: 1 }
+    ],
+    headerType: 1
+  });
+  console.log('Botones METODO enviados');
 }
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-636');
   const eraRegistradoAlInicio = !!state.creds.registered;
-  console.log('Era registrado al inicio?', eraRegistradoAlInicio);
+  console.log('Era registrado al inicio?', eraRegistradoAlInicio, 'Intentos codigo:', intentosCodigo);
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ 
-    logger: pino({level:'silent'}), 
-    auth: state, 
-    printQRInTerminal: false, 
-    syncFullHistory: false, 
-    version, 
-    browser: Browsers.macOS('Chrome'),
-    getMessage: async (key) => {
-      const info = encuestas[key.id];
-      if(!info) return undefined;
-      console.log('getMessage pedido para', key.id);
-      return { message: { pollCreationMessage: { name: info.nombre, options: info.valores.map(v => ({ optionName: v })), selectableCount: 1, pollEncKey: info.encKey } } };
-    }
-  });
+  const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
-    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; MI_LID = sock.user?.lid || ''; console.log('MI JID:', MI_JID); console.log('MI LID:', MI_LID); }
-    if(u.connection === 'close') { console.log('Conexion cerrada, reinicio en 8 seg'); setTimeout(start, 8000); }
+    if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); console.log('MI JID:', sock.user?.id); intentosCodigo = 0; yaPidolCodigo = false; }
+    if(u.connection === 'close') {
+      console.log('Conexion cerrada...');
+      if(!eraRegistradoAlInicio) {
+        if(intentosCodigo < 2) {
+          console.log('Reintento en 30 seg, intento', intentosCodigo + 1, 'de 2 - para no bloquearte');
+          setTimeout(start, 30000);
+        } else {
+          console.log('Ya intente 2 veces, ME DETENGO para no bloquearte. Haz Redeploy manual para intentar de nuevo.');
+        }
+      } else {
+        console.log('Ya estaba vinculado, reinicio en 8 seg');
+        setTimeout(start, 8000);
+      }
+    }
   });
-  if(!eraRegistradoAlInicio) {
+  if(!eraRegistradoAlInicio && !yaPidolCodigo && intentosCodigo < 2) {
+    yaPidolCodigo = true;
     const numeroBot = process.env.BOT_NUMBER;
     console.log('Pidiendo codigo para:', numeroBot);
     setTimeout(async () => {
-      try { const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
+      try { intentosCodigo++; const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
     }, 5000);
   }
   app.post('/webhook-pago', async (req, res) => {
@@ -118,96 +119,6 @@ async function start() {
       await mandarListaAlGrupo(sock);
       res.json({ok:true});
     } catch(e) { res.json({ok:false}); }
-  });
-  async function procesarVoto(jid, pollUpdateMsg, pollId, keyUpdate) {
-    try {
-      const pollMsgIdReal = pollUpdateMsg?.pollCreationMessageKey?.id || pollId;
-      let info = encuestas[pollMsgIdReal] || encuestas[pollId];
-      if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
-      if(!info) return;
-      if(!pollUpdateMsg || !pollUpdateMsg.vote) return;
-      const votoRaw = pollUpdateMsg.vote;
-      let opcion = '';
-      const selDirecto = votoRaw.selectedOptions || [];
-      console.log('SelectedOptions directo:', selDirecto);
-      if(selDirecto.length > 0) {
-        for(let sel of selDirecto) {
-          const selStr = Buffer.isBuffer(sel) ? sel.toString('base64') : String(sel);
-          for(let op of info.valores) { if(selStr === hashOpcion(op) || selStr === op) { opcion = op; break; } }
-          if(opcion) break;
-        }
-      }
-      if(!opcion) {
-        const votoCorregido = { encPayload: aBytes(votoRaw.encPayload), encIv: aBytes(votoRaw.encIv) };
-        console.log('Payload largo:', votoCorregido.encPayload?.length, 'Iv largo:', votoCorregido.encIv?.length);
-        const creadorExacto = pollUpdateMsg.pollCreationMessageKey?.remoteJid || MI_LID || MI_JID;
-        const votanteExacto = keyUpdate?.remoteJid || keyUpdate?.remoteJidAlt || jid;
-        console.log('Creador exacto:', creadorExacto, 'Votante exacto:', votanteExacto);
-        const creadores = [...new Set([creadorExacto, MI_LID, MI_JID, sinDevice(MI_JID), sinDevice(MI_LID), pollUpdateMsg.pollCreationMessageKey?.remoteJidAlt].filter(Boolean))];
-        const votantes = [...new Set([votanteExacto, sinDevice(votanteExacto), jid, sinDevice(jid), keyUpdate?.remoteJidAlt, keyUpdate?.participant, keyUpdate?.participantAlt].filter(Boolean))];
-        let exito = false;
-        for(let creador of creadores) {
-          for(let votante of votantes) {
-            try {
-              const dec = decryptPollVote(votoCorregido, { pollCreatorJid: creador, pollMsgId: pollMsgIdReal, pollEncKey: aBytes(info.encKey), voterJid: votante });
-              console.log('DECRYPT OK CON', creador, '|', votante, JSON.stringify(dec));
-              const hashes = dec?.selectedOptions || [];
-              for(let h of hashes) {
-                let hStr = '';
-                try { if(Buffer.isBuffer(h)) hStr = h.toString('base64'); else if(typeof h === 'string') hStr = h; else hStr = Buffer.from(aBytes(h)).toString('base64'); } catch(e2) { hStr = String(h); }
-                for(let op of info.valores) { if(hStr === hashOpcion(op) || hStr === op) { opcion = op; break; } }
-                if(opcion) break;
-              }
-              exito = true;
-              break;
-            } catch(e) { console.log('Fallo', creador, '|', votante, e.message); }
-          }
-          if(exito) break;
-        }
-      }
-      console.log('OPCION FINAL:', opcion);
-      const estado = estados[jid] || estados[sinDevice(jid)] || estados[Object.keys(estados)[0]];
-      if(!estado || !opcion) return;
-      if(estado.paso === 'CANTIDAD') {
-        const cant = parseInt(opcion);
-        if(cant >= 1 && cant <= 10) {
-          estado.cantidad = cant;
-          estado.paso = 'NOMBRES';
-          await sock.sendMessage(jid, { text: `Perfecto, son ${cant} personas = ${cant * PRECIO_POR_PERSONA} Bs.\n\nAhora pásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
-        }
-      } else if(estado.paso === 'METODO') {
-        if(opcion.toLowerCase().includes('qr')) await procesarPago(sock, jid, estado, 'QR');
-        else if(opcion.toLowerCase().includes('efectivo')) await procesarPago(sock, jid, estado, 'EFECTIVO');
-      }
-    } catch(e) { console.log('Error procesarVoto:', e.message); }
-  }
-  sock.ev.on('messages.update', async (updates) => {
-    try {
-      for(let up of updates) {
-        if(!up.update.pollUpdates) continue;
-        for(let pu of up.update.pollUpdates) {
-          const pollId = pu.pollUpdateMessageKey?.id || up.key.id;
-          let jid = up.key.remoteJidAlt || up.key.remoteJid;
-          let estadoJid = jid;
-          if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId, up.key);
-        }
-      }
-    } catch(e) { console.log('Error poll update:', e.message); }
-  });
-  sock.ev.on('messages.upsert', async ({messages}) => {
-    try {
-      for(let m of messages) {
-        if(m.message?.pollUpdateMessage) {
-          const pollId = m.message.pollUpdateMessage.pollCreationMessageKey?.id || '';
-          let jid = m.key.remoteJidAlt || m.key.remoteJid;
-          let estadoJid = jid;
-          if(!estados[estadoJid] && !estados[sinDevice(estadoJid)]) { const keys = Object.keys(estados); if(keys.length === 1) estadoJid = keys[0]; }
-          await procesarVoto(estadoJid, m.message.pollUpdateMessage, pollId, m.key);
-          continue;
-        }
-      }
-    } catch(e) { console.log('Error upsert poll:', e.message); }
   });
   async function procesarPago(sock, jid, estado, metodo) {
     const total = estado.cantidad * PRECIO_POR_PERSONA;
@@ -229,21 +140,24 @@ async function start() {
     try {
       const m = messages[0];
       if(!m.message || m.key.fromMe) return;
-      if(m.message.pollUpdateMessage) return;
+      const botonId = m.message.buttonsResponseMessage?.selectedButtonId || '';
+      const listaId = m.message.listResponseMessage?.selectedRowId || m.message.listResponseMessage?.singleSelectReply?.selectedRowId || '';
+      const textoBoton = m.message.buttonsResponseMessage?.selectedDisplayText || m.message.listResponseMessage?.title || '';
       let texto = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
       if(m.message.extendedTextMessage?.text) texto = m.message.extendedTextMessage.text.trim();
       let t = texto.toLowerCase().trim();
       const jid = m.key.remoteJid;
       const esGrupo = jid.endsWith('@g.us');
       const nombre = m.pushName || 'Usuario';
+      console.log('Mensaje recibido: boton=', botonId, 'lista=', listaId, 'texto=', textoBoton || texto);
       if(esGrupo && t === '!id') { await sock.sendMessage(jid, { text: `ID de este grupo:\n${jid}` }); return; }
       if(esGrupo && t.includes('quiero pagar')) {
         const jidPrivado = m.key.participantAlt || m.key.participant;
         if(jidPrivado) {
           await sock.sendMessage(jid, { text: `@${nombre} te hablé en privado para tu pago 🙏`, mentions: [jidPrivado] });
-          await sock.sendMessage(jidPrivado, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.` });
+          await sock.sendMessage(jidPrivado, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!` });
           estados[jidPrivado] = { paso: 'CANTIDAD', nombrePagador: nombre };
-          await mandarEncuestaCantidad(sock, jidPrivado);
+          await mandarListaCantidad(sock, jidPrivado);
         }
         return;
       }
@@ -270,29 +184,35 @@ async function start() {
       if(!estado) {
         if(t === 'quiero pagar' || t === 'pagar' || t === 'hola') {
           estados[jid] = { paso: 'CANTIDAD', nombrePagador: nombre };
-          await sock.sendMessage(jid, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.` });
-          await mandarEncuestaCantidad(sock, jid);
+          await sock.sendMessage(jid, { text: `Hola ${nombre} 👋 ¡Vamos a anotarte para ${NOMBRE_EVENTO}!` });
+          await mandarListaCantidad(sock, jid);
         }
         return;
       }
-      if(estado.paso === 'CANTIDAD' && ['1','2','3','4','5','6','7','8','9','10'].includes(t)) {
-        estado.cantidad = parseInt(t);
-        estado.paso = 'NOMBRES';
-        await sock.sendMessage(jid, { text: `Perfecto, son ${estado.cantidad} personas = ${estado.cantidad * PRECIO_POR_PERSONA} Bs.\n\nPásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
-        return;
+      if(estado.paso === 'CANTIDAD') {
+        let cant = 0;
+        if(listaId.startsWith('cant_')) cant = parseInt(listaId.replace('cant_', ''));
+        else if(['1','2','3','4','5','6','7','8','9','10'].includes(t)) cant = parseInt(t);
+        else if(textoBoton.includes('persona')) cant = parseInt(textoBoton);
+        if(cant >= 1 && cant <= 10) {
+          estado.cantidad = cant;
+          estado.paso = 'NOMBRES';
+          await sock.sendMessage(jid, { text: `Perfecto, son ${cant} personas = ${cant * PRECIO_POR_PERSONA} Bs.\n\nAhora pásame los nombres, separados por coma.\nEj: Juan, Maria, Pedro` });
+          return;
+        }
       }
       if(estado.paso === 'NOMBRES') {
+        if(botonId || listaId) return;
         const nombres = texto.split(',').map(s => s.trim()).filter(Boolean);
         if(nombres.length === 0) return;
         estado.nombres = nombres;
         estado.paso = 'METODO';
-        await mandarEncuestaMetodo(sock, jid);
+        await mandarBotonesMetodo(sock, jid);
         return;
       }
       if(estado.paso === 'METODO') {
-        if(t === 'qr' || t === '1') await procesarPago(sock, jid, estado, 'QR');
-        else if(t === 'efectivo' || t === '2') await procesarPago(sock, jid, estado, 'EFECTIVO');
-        return;
+        if(botonId === 'metodo_qr' || t === '1' || t === 'qr' || textoBoton.toLowerCase().includes('qr')) { await procesarPago(sock, jid, estado, 'QR'); return; }
+        if(botonId === 'metodo_efectivo' || t === '2' || t === 'efectivo' || textoBoton.toLowerCase().includes('efectivo')) { await procesarPago(sock, jid, estado, 'EFECTIVO'); return; }
       }
     } catch(e) { console.log('Error:', e.message); }
   });
