@@ -64,21 +64,23 @@ function hashToBase64(texto) {
   return crypto.createHash('sha256').update(texto).digest('base64');
 }
 async function start() {
-  const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia');
+  // CAMBIO CLAVE: carpeta nueva para el 63604338, para no usar la sesion vieja del 62617379
+  const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia-636');
+  const eraRegistradoAlInicio = !!state.creds.registered;
+  console.log('Era registrado al inicio?', eraRegistradoAlInicio);
   const { version } = await fetchLatestBaileysVersion();
   const sock = makeWASocket({ logger: pino({level:'silent'}), auth: state, printQRInTerminal: false, syncFullHistory: false, version, browser: Browsers.macOS('Chrome') });
   sock.ev.on('creds.update', saveCreds);
   sock.ev.on('connection.update', (u) => {
     if(u.connection === 'open') { console.log('BOT IGLESIA CONECTADO!'); MI_JID = sock.user?.id || ''; console.log('MI JID:', MI_JID); intentosCodigo = 0; }
     if(u.connection === 'close') {
-      console.log('Conexion cerrada, reviso si necesito reiniciar...');
-      // Solo reiniciar si NO esta registrado (aun no vinculado)
-      if(!state.creds.registered) {
+      console.log('Conexion cerrada...');
+      if(!eraRegistradoAlInicio) {
         if(intentosCodigo < 3) {
-          console.log('Voy a reintentar en 15 segundos, intento ' + (intentosCodigo+1) + ' de 3');
+          console.log('Reintento en 15 seg, intento ' + (intentosCodigo+1) + ' de 3');
           setTimeout(start, 15000);
         } else {
-          console.log('Ya intente 3 veces, me detengo para no bloquearte. Haz Redeploy para intentar de nuevo.');
+          console.log('Ya intente 3 veces, me detengo. Haz Redeploy para intentar de nuevo.');
         }
       } else {
         console.log('Ya estaba vinculado, reinicio en 8 seg');
@@ -86,8 +88,9 @@ async function start() {
       }
     }
   });
-  if(!state.creds.registered) {
+  if(!eraRegistradoAlInicio) {
     const numeroBot = process.env.BOT_NUMBER;
+    console.log('Pidiendo codigo para:', numeroBot);
     setTimeout(async () => {
       try { intentosCodigo++; const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { console.log('ERROR PIDIENDO CODIGO: ' + e.message); }
     }, 5000);
