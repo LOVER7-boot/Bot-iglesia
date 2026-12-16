@@ -13,6 +13,12 @@ let estados = {};
 let encuestas = {};
 let codigoCounter = 1001;
 let MI_JID = '';
+
+// === VER QUE PIDE decryptPollVote ===
+console.log('=== CODIGO DE decryptPollVote ===');
+console.log(decryptPollVote.toString().substring(0,2000));
+console.log('=== FIN ===');
+
 function textoLista() {
   if(lista.length === 0) return `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
@@ -81,18 +87,14 @@ async function start() {
       res.json({ok:true});
     } catch(e) { res.json({ok:false}); }
   });
-
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
       let info = encuestas[pollId];
-      if(!info) {
-        const vals = Object.values(encuestas);
-        info = vals.find(v => v.jid === jid);
-      }
-      if(!info || !info.encKey) { console.log('No tengo llave'); return; }
+      if(!info) { const vals = Object.values(encuestas); info = vals.find(v => v.jid === jid); }
+      if(!info || !info.encKey) return;
       let opcion = '';
+      console.log('VOTO RAW:', JSON.stringify(pollUpdateMsg).substring(0,600));
       try {
-        // FORMA CORRECTA: 3 params, 3ero es objeto con pollCreatorJid y pollCreationMessageKey
         const dec = decryptPollVote(info.encKey, pollUpdateMsg, { pollCreatorJid: MI_JID, pollCreationMessageKey: { id: pollId, remoteJid: jid, fromMe: true } });
         console.log('DECRYPT OK:', JSON.stringify(dec));
         if(dec) {
@@ -100,19 +102,7 @@ async function start() {
           else if(Array.isArray(dec)) opcion = dec[0] || '';
           else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || '';
         }
-      } catch(e) { console.log('Error decrypt forma 1:', e.message); }
-      if(!opcion) {
-        try {
-          // Forma 2: con pollCreationMessageKey del voto mismo
-          const dec2 = decryptPollVote(info.encKey, pollUpdateMsg, { pollCreatorJid: MI_JID, pollCreationMessageKey: pollUpdateMsg.pollCreationMessageKey });
-          console.log('DECRYPT FORMA 2:', JSON.stringify(dec2));
-          if(dec2) {
-            if(typeof dec2 === 'string') opcion = dec2;
-            else if(Array.isArray(dec2)) opcion = dec2[0] || '';
-            else opcion = dec2.selectedOptions?.[0] || dec2.vote?.selectedOptions?.[0] || '';
-          }
-        } catch(e) { console.log('Error decrypt forma 2:', e.message); }
-      }
+      } catch(e) { console.log('Error decrypt:', e.message); }
       console.log('OPCION FINAL:', opcion);
       const estado = estados[jid];
       if(!estado || !opcion) return;
@@ -129,7 +119,6 @@ async function start() {
       }
     } catch(e) { console.log('Error procesarVoto:', e.message); }
   }
-
   sock.ev.on('messages.update', async (updates) => {
     try {
       for(let up of updates) {
@@ -144,7 +133,6 @@ async function start() {
       }
     } catch(e) { console.log('Error poll update:', e.message); }
   });
-
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       for(let m of messages) {
@@ -159,7 +147,6 @@ async function start() {
       }
     } catch(e) { console.log('Error upsert poll:', e.message); }
   });
-
   async function procesarPago(sock, jid, estado, metodo) {
     const total = estado.cantidad * PRECIO_POR_PERSONA;
     const codigo = codigoCounter++;
