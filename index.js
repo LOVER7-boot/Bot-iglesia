@@ -1,6 +1,7 @@
 const { default: makeWASocket, useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, decryptPollVote } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const express = require('express');
+const crypto = require('crypto');
 const app = express();
 app.use(express.json());
 const PRECIO_POR_PERSONA = 10;
@@ -41,16 +42,19 @@ function generarQR(total, codigo) {
   const linkQR = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(textoQR)}`;
   return { textoQR, linkQR };
 }
+
+// === CREAR ENCUESTA CON MI PROPIA LLAVE ===
 async function mandarEncuestaCantidad(sock, jid) {
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1 } });
-  console.log('ENVIADO POLL KEY:', enviado.key.id);
-  console.log('ENVIADO POLL MSG KEYS:', Object.keys(enviado.message || {}));
-  // Guardar sin llave por ahora, la llave llega en el eco
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: null };
+  const miLlave = crypto.randomBytes(32);
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Para cuántas personas vas a pagar?', values: ['1 persona', '2 personas', '3 personas', '4 personas', '5 personas', '6 personas', '7 personas', '8 personas', '9 personas', '10 personas'], selectableCount: 1, pollEncKey: miLlave } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'CANTIDAD', encKey: miLlave };
+  console.log('Encuesta CANTIDAD creada CON MI LLAVE, id:', enviado.key.id);
 }
 async function mandarEncuestaMetodo(sock, jid) {
-  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1 } });
-  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', encKey: null };
+  const miLlave = crypto.randomBytes(32);
+  const enviado = await sock.sendMessage(jid, { poll: { name: '¿Cómo vas a pagar?', values: ['Por QR 📱', 'En efectivo 💵'], selectableCount: 1, pollEncKey: miLlave } });
+  encuestas[enviado.key.id] = { jid: jid, tipo: 'METODO', encKey: miLlave };
+  console.log('Encuesta METODO creada CON MI LLAVE, id:', enviado.key.id);
 }
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth-iglesia');
@@ -81,34 +85,30 @@ async function start() {
 
   async function procesarVoto(jid, pollUpdateMsg, pollId) {
     try {
-      console.log('POLL UPDATE COMPLETO:', JSON.stringify(pollUpdateMsg).substring(0,1000));
-      let opcion = '';
-      // Buscar encuesta por pollId o por jid
+      console.log('VOTO RECIBIDO pollId:', pollId);
       let info = encuestas[pollId];
       if(!info) {
         const vals = Object.values(encuestas);
         info = vals.find(v => v.jid === jid);
-        console.log('Info por jid:', info ? info.tipo + ' encKey:' + (info.encKey ? 'SI' : 'NO') : 'NO ENCONTRADA');
+        console.log('Buscando por jid, encontrada:', info ? info.tipo : 'NO');
       } else {
-        console.log('Info por pollId:', info.tipo + ' encKey:' + (info.encKey ? 'SI' : 'NO'));
+        console.log('Encontrada por pollId:', info.tipo, 'tengo llave:', info.encKey ? 'SI' : 'NO');
       }
-      if(info && info.encKey && decryptPollVote) {
-        try {
-          const dec = decryptPollVote(info.encKey, pollUpdateMsg);
-          console.log('DECRYPT RESULT:', JSON.stringify(dec).substring(0,500));
-          if(dec) {
-            if(typeof dec === 'string') opcion = dec;
-            else if(Array.isArray(dec)) opcion = dec[0] || '';
-            else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || '';
-          }
-        } catch(e) { console.log('Error decrypt:', e.message); }
-      }
-      if(!opcion) {
-        // Intentar todas las formas posibles donde puede venir el voto
-        opcion = pollUpdateMsg?.vote?.selectedOptions?.[0] || pollUpdateMsg?.pollUpdateMessage?.vote?.selectedOptions?.[0] || pollUpdateMsg?.selectedOptions?.[0] || '';
-        console.log('OPCION DIRECTA:', opcion);
-      }
-      console.log('OPCION FINAL:', opcion);
+      if(!info || !info.encKey) { console.log('No tengo llave para desencriptar'); return; }
+      let opcion = '';
+      try {
+        const dec = decryptPollVote(info.encKey, pollUpdateMsg);
+        console.log('DECRYPT:', JSON.stringify(dec));
+        if(dec) {
+          if(typeof dec === 'string') opcion = dec;
+          else if(Array.isArray(dec)) opcion = dec[0] || '';
+          else opcion = dec.selectedOptions?.[0] || dec.vote?.selectedOptions?.[0] || dec.option || dec[0] || '';
+          // A veces viene como objeto con selectedOptions encriptados, intentar de nuevo
+          if(!opcion && dec.vote) opcion = dec.vote.selectedOptions?.[0] || '';
+        }
+      } catch(e) { console.log('Error decrypt:', e.message); }
+      // Si decrypt devuelve el hash, intentar con getPollUpdate de Baileys
+      console.log('OPCION DESENCRIPTADA:', opcion);
       const estado = estados[jid];
       if(!estado || !opcion) return;
       if(estado.paso === 'CANTIDAD') {
@@ -137,21 +137,12 @@ async function start() {
           await procesarVoto(estadoJid, pu.pollUpdateMessage, pollId);
         }
       }
-    } catch(e) { console.log('Error poll:', e.message); }
+    } catch(e) { console.log('Error poll update:', e.message); }
   });
 
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       for(let m of messages) {
-        // Capturar llave de mi propia encuesta cuando WhatsApp me la devuelve
-        if(m.key.fromMe && (m.message?.pollCreationMessage || m.message?.pollCreationMessageV3)) {
-          const pollMsg = m.message.pollCreationMessage || m.message.pollCreationMessageV3;
-          console.log('ECO POLL MIA, id:', m.key.id, 'encKey:', pollMsg?.pollEncKey ? 'SI' : 'NO', 'keys:', Object.keys(pollMsg || {}));
-          if(encuestas[m.key.id]) encuestas[m.key.id].encKey = pollMsg?.pollEncKey;
-          // Tambien guardar por si el id cambia
-          for(let k in encuestas) { if(!encuestas[k].encKey) encuestas[k].encKey = pollMsg?.pollEncKey; }
-          continue;
-        }
         if(m.message?.pollUpdateMessage) {
           const pollId = m.message.pollUpdateMessage.pollCreationMessageKey?.id || '';
           let jid = m.key.remoteJidAlt || m.key.remoteJid;
@@ -185,7 +176,6 @@ async function start() {
       const m = messages[0];
       if(!m.message || m.key.fromMe) return;
       if(m.message.pollUpdateMessage) return;
-      if(m.message.pollCreationMessage || m.message.pollCreationMessageV3) return;
       let texto = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
       if(m.message.extendedTextMessage?.text) texto = m.message.extendedTextMessage.text.trim();
       let t = texto.toLowerCase().trim();
