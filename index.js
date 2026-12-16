@@ -58,10 +58,20 @@ async function start() {
   });
   if(!state.creds.registered) {
     const numeroBot = process.env.BOT_NUMBER;
+    console.log('NO REGISTRADO, PIDIENDO CODIGO PARA: ' + numeroBot);
     const pedirCodigo = async () => {
-      try { const code = await sock.requestPairingCode(numeroBot); console.log('TU CODIGO ES: ' + code); } catch(e) { setTimeout(pedirCodigo, 10000); }
+      try {
+        console.log('Intentando pedir codigo...');
+        const code = await sock.requestPairingCode(numeroBot);
+        console.log('TU CODIGO ES: ' + code);
+      } catch(e) {
+        console.log('ERROR PIDIENDO CODIGO: ' + e.message);
+        setTimeout(pedirCodigo, 10000);
+      }
     };
     setTimeout(pedirCodigo, 8000);
+  } else {
+    console.log('YA ESTA REGISTRADO, NO PIDO CODIGO');
   }
 
   app.post('/webhook-pago', async (req, res) => {
