@@ -10,43 +10,192 @@ const FOTO_EVENTO = 'https://i.postimg.cc/jd2YZdVp/IMG-20261213-WA0108.jpg';
 const QR_COBRO_FIJO = 'https://i.postimg.cc/nLbv3zWQ/IMG-20261210-WA0142.jpg';
 const NOMBRE_CUENTA = 'Luis Oliver Torrico Saabedra';
 const CUENTA_DESTINO = '63604338';
-const ADMINES = [
-  '59163604338',
-  '59175050604',
-  '59170487516',
-  '59171676911',
-  '59175144764',
-];
+const ADMINES = ['59163604338','59175050604','59170487516','59171676911','59175144764'];
+const ADMINES_LID = [];
 const NUMERO_TESORERO = '59163604338@s.whatsapp.net';
-// FIX ADMIN LID: revisa jid y jidAlt (telefono y lid)
-function esAdmin(jid, jidAlt) {
-  const revisar = [jid, jidAlt].filter(Boolean);
-  for(const j of revisar) {
-    const numero = j.split('@')[0].split(':')[0];
-    if(ADMINES.includes(numero)) return true;
-    // Si el jid es un numero de telefono con 591, tambien sin 591
-    if(numero.startsWith('591') && ADMINES.includes(numero)) return true;
-    if(ADMINES.some(a => a.endsWith(numero) || numero.endsWith(a.replace('591','')))) {
-      // Solo si es numero de telefono, no LID largo
-      if(/^\d{8,}$/.test(numero) && numero.length <= 12) return true;
-    }
-  }
+function esAdminSimple(jid) {
+  if(!jid) return false;
+  const numero = jid.split('@')[0].split(':')[0];
+  if(ADMINES.includes(numero)) return true;
+  if(ADMINES_LID.includes(jid)) return true;
+  if(ADMINES_LID.includes(numero + '@lid')) return true;
+  if(/^\d{8}$/.test(numero) && ADMINES.some(a => a === '591' + numero)) return true;
   return false;
 }
-function normalizarJid(jid) {
-  if(!jid) return '';
-  return jid.split('@')[0].split(':')[0];
+function normalizarJid(jid) { if(!jid) return ''; return jid.split('@')[0].split(':')[0]; }
+function normalizarNombre(n) { return (n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, ' '); }
+// ===== BIBLIA CRISTIANA EVANGELICA - REINA VALERA 1960 - 66 LIBROS =====
+// NO CATOLICA: No incluye Tobias, Judit, Sabiduria, Eclesiastico, Baruc, Macabeos
+const LIBROS_EVANGELICOS = {
+  'genesis': 1, 'exodo': 2, 'levitico': 3, 'numeros': 4, 'deuteronomio': 5,
+  'josue': 6, 'jueces': 7, 'rut': 8, '1 samuel': 9, '2 samuel': 10,
+  '1 reyes': 11, '2 reyes': 12, '1 cronicas': 13, '2 cronicas': 14, 'esdras': 15,
+  'nehemias': 16, 'ester': 17, 'job': 18, 'salmos': 19, 'proverbios': 20,
+  'eclesiastes': 21, 'cantares': 22, 'isaias': 23, 'jeremias': 24, 'lamentaciones': 25,
+  'ezequiel': 26, 'daniel': 27, 'oseas': 28, 'joel': 29, 'amos': 30,
+  'abdias': 31, 'jonas': 32, 'miqueas': 33, 'nahum': 34, 'habacuc': 35,
+  'sofonias': 36, 'hageo': 37, 'zacarias': 38, 'malaquias': 39,
+  'mateo': 40, 'marcos': 41, 'lucas': 42, 'juan': 43, 'hechos': 44,
+  'romanos': 45, '1 corintios': 46, '2 corintios': 47, 'galatas': 48, 'efesios': 49,
+  'filipenses': 50, 'colosenses': 51, '1 tesalonicenses': 52, '2 tesalonicenses': 53, '1 timoteo': 54,
+  '2 timoteo': 55, 'tito': 56, 'filemon': 57, 'hebreos': 58, 'santiago': 59,
+  '1 pedro': 60, '2 pedro': 61, '1 juan': 62, '2 juan': 63, '3 juan': 64,
+  'judas': 65, 'apocalipsis': 66,
+  // Alias comunes
+  'salmo': 19, 'gen': 1, 'ex': 2, 'lev': 3, 'num': 4, 'deut': 5,
+  '1 sam': 9, '2 sam': 10, '1 rey': 11, '2 rey': 12, '1 cro': 13, '2 cro': 14,
+  'neh': 16, 'est': 17, 'prov': 20, 'ecl': 21, 'cant': 22, 'isa': 23,
+  'jer': 24, 'lam': 25, 'ezeq': 26, 'dan': 27, 'os': 28, 'abd': 31,
+  'jon': 32, 'miq': 33, 'nah': 34, 'hab': 35, 'sof': 36, 'hag': 37,
+  'zac': 38, 'mal': 39, 'mat': 40, 'mar': 41, 'luc': 42, 'jn': 43,
+  'hech': 44, 'rom': 45, '1 cor': 46, '2 cor': 47, 'gal': 48, 'efe': 49,
+  'fil': 50, 'col': 51, '1 tes': 52, '2 tes': 53, '1 tim': 54, '2 tim': 55,
+  'tit': 56, 'flm': 57, 'heb': 58, 'sant': 59, '1 pe': 60, '2 pe': 61,
+  '1 jn': 62, '2 jn': 63, '3 jn': 64, 'jud': 65, 'apoc': 66,
+};
+const LIBROS_CATOLICOS_NO_INCLUIDOS = ['tobias','tobit','judit','judith','sabiduria','sabiduría','eclesiastico','eclesiástico','baruc','1 macabeos','2 macabeos','macabeos','susana','bel','adiciones'];
+const BIBLIA = {
+  'juan 3:16': { texto: 'Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.', msg: 'Dios te ama tanto que dio lo más valioso por ti. No estás solo, eres amado.' },
+  'salmos 23:1': { texto: 'Jehová es mi pastor; nada me faltará.', msg: 'Si Dios es tu pastor, no te falta nada. Él te cuida, te guía y te provee.' },
+  'salmos 23:4': { texto: 'Aunque ande en valle de sombra de muerte, no temeré mal alguno, porque tú estarás conmigo; tu vara y tu cayado me infundirán aliento.', msg: 'Aun en tu momento más oscuro, Dios camina contigo. No temas.' },
+  'jeremias 29:11': { texto: 'Porque yo sé los pensamientos que tengo acerca de vosotros, dice Jehová, pensamientos de paz, y no de mal, para daros el fin que esperáis.', msg: 'Dios ya tiene un plan bueno para ti, aunque hoy no lo veas.' },
+  'filipenses 4:13': { texto: 'Todo lo puedo en Cristo que me fortalece.', msg: 'No es por tu fuerza, es por la de Él. Tú puedes, con Cristo.' },
+  'romanos 8:28': { texto: 'Y sabemos que a los que aman a Dios, todas las cosas les ayudan a bien, esto es, a los que conforme a su propósito son llamados.', msg: 'Aun lo que hoy duele, Dios lo puede usar para tu bien.' },
+  'isaias 41:10': { texto: 'No temas, porque yo estoy contigo; no desmayes, porque yo soy tu Dios que te esfuerzo; siempre te ayudaré, siempre te sustentaré con la diestra de mi justicia.', msg: 'Cuando sientas miedo, recuerda: Dios está contigo y te sostiene.' },
+  'mateo 11:28': { texto: 'Venid a mí todos los que estáis trabajados y cargados, y yo os haré descansar.', msg: 'Si estás cansado, ven a Jesús. En Él hay descanso de verdad.' },
+  'proverbios 3:5': { texto: 'Fíate de Jehová de todo tu corazón, y no te apoyes en tu propia prudencia.', msg: 'No tienes que entenderlo todo, solo confía en Dios.' },
+  'salmos 46:1': { texto: 'Dios es nuestro amparo y fortaleza, nuestro pronto auxilio en las tribulaciones.', msg: 'En medio de la tormenta, Dios es tu refugio seguro.' },
+  'juan 14:6': { texto: 'Jesús le dijo: Yo soy el camino, y la verdad, y la vida; nadie viene al Padre, sino por mí.', msg: 'Jesús es el camino. Si estás perdido, Él te guía a casa.' },
+  'romanos 10:9': { texto: 'Que si confesares con tu boca que Jesús es el Señor, y creyeres en tu corazón que Dios le levantó de los muertos, serás salvo.', msg: 'La salvación es por creer y confesar a Jesús. Así de cerca está.' },
+  'salmos 121:1': { texto: 'Alzaré mis ojos a los montes; ¿de dónde vendrá mi socorro?', msg: 'Tu ayuda no viene de la gente, viene de Dios.' },
+  'salmos 121:2': { texto: 'Mi socorro viene de Jehová, que hizo el cielo y la tierra.', msg: 'El que hizo el cielo y la tierra, te ayuda a ti.' },
+  'filipenses 4:6': { texto: 'Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias.', msg: 'En vez de ansiedad, oración. Cuéntale a Dios lo que te preocupa.' },
+  'filipenses 4:7': { texto: 'Y la paz de Dios, que sobrepasa todo entendimiento, guardará vuestros corazones y vuestros pensamientos en Cristo Jesús.', msg: 'Dios te puede dar una paz que no se explica, pero se siente.' },
+  '1 juan 4:19': { texto: 'Nosotros le amamos a él, porque él nos amó primero.', msg: 'Tú no tienes que ganarte su amor, Él ya te amó primero.' },
+  '1 corintios 13:4': { texto: 'El amor es sufrido, es benigno; el amor no tiene envidia, el amor no es jactancioso, no se envanece.', msg: 'El amor de verdad es paciente y bueno. Así te ama Dios.' },
+  'josue 1:9': { texto: 'Mira que te mando que te esfuerces y seas valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo en dondequiera que vayas.', msg: 'Sé valiente, Dios va contigo a donde vayas.' },
+  'mateo 6:33': { texto: 'Mas buscad primeramente el reino de Dios y su justicia, y todas estas cosas os serán añadidas.', msg: 'Pon a Dios primero, y lo demás Él lo añade.' },
+  'salmos 37:4': { texto: 'Deléitate asimismo en Jehová, y él te concederá las peticiones de tu corazón.', msg: 'Cuando tu deleite es Dios, tus deseos se alinean con los de Él.' },
+  'romanos 12:2': { texto: 'No os conforméis a este siglo, sino transformaos por medio de la renovación de vuestro entendimiento, para que comprobéis cuál sea la buena voluntad de Dios, agradable y perfecta.', msg: 'Dios quiere renovar tu mente, no que copies al mundo.' },
+  '2 corintios 5:17': { texto: 'De modo que si alguno está en Cristo, nueva criatura es; las cosas viejas pasaron; he aquí todas son hechas nuevas.', msg: 'En Cristo tienes un nuevo comienzo. Tu pasado no te define.' },
+  'salmos 139:14': { texto: 'Te alabaré; porque formidables, maravillosas son tus obras; estoy maravillado, y mi alma lo sabe muy bien.', msg: 'Eres una obra maravillosa de Dios. No eres un error.' },
+  'efesios 2:8': { texto: 'Porque por gracia sois salvos por medio de la fe; y esto no de vosotros, pues es don de Dios.', msg: 'No tienes que ganarte el cielo, es un regalo por gracia.' },
+  'hebreos 11:1': { texto: 'Es, pues, la fe la certeza de lo que se espera, la convicción de lo que no se ve.', msg: 'Fe es creer aunque todavía no veas. Dios ya está obrando.' },
+  'marcos 11:24': { texto: 'Por tanto, os digo que todo lo que pidiereis orando, creed que lo recibiréis, y os vendrá.', msg: 'Ora creyendo. Dios escucha.' },
+  'salmos 34:18': { texto: 'Cercano está Jehová a los quebrantados de corazón; y salva a los contritos de espíritu.', msg: 'Si tu corazón está roto, Dios está más cerca de lo que crees.' },
+  'isaias 40:31': { texto: 'Pero los que esperan a Jehová tendrán nuevas fuerzas; levantarán alas como las águilas; correrán, y no se cansarán; caminarán, y no se fatigarán.', msg: 'Espera en Dios y Él te renueva las fuerzas.' },
+  '1 pedro 5:7': { texto: 'Echando toda vuestra ansiedad sobre él, porque él tiene cuidado de vosotros.', msg: 'No cargues solo tu ansiedad, échala sobre Dios. Él cuida de ti.' },
+  'juan 10:10': { texto: 'El ladrón no viene sino para hurtar y matar y destruir; yo he venido para que tengan vida, y para que la tengan en abundancia.', msg: 'Jesús vino para darte vida abundante, no una vida a medias.' },
+  'galatas 5:22': { texto: 'Mas el fruto del Espíritu es amor, gozo, paz, paciencia, benignidad, bondad, fe.', msg: 'Cuando el Espíritu vive en ti, tu vida empieza a dar fruto bueno.' },
+  'mateo 5:16': { texto: 'Así alumbre vuestra luz delante de los hombres, para que vean vuestras buenas obras, y glorifiquen a vuestro Padre que está en los cielos.', msg: 'Tu luz puede hacer que otros vean a Dios. Brilla.' },
+  'salmos 19:14': { texto: 'Sean gratos los dichos de mi boca y la meditación de mi corazón delante de ti, oh Jehová, roca mía, y redentor mío.', msg: 'Que lo que hables y pienses le agrade a Dios.' },
+  'proverbios 16:3': { texto: 'Encomienda a Jehová tus obras, y tus pensamientos serán afirmados.', msg: 'Pon tus planes en manos de Dios y Él te dará dirección.' },
+  'lamentaciones 3:22': { texto: 'Por la misericordia de Jehová no hemos sido consumidos, porque nunca decayeron sus misericordias.', msg: 'Cada mañana, la misericordia de Dios es nueva para ti.' },
+  'lamentaciones 3:23': { texto: 'Nuevas son cada mañana; grande es tu fidelidad.', msg: 'Hoy es un nuevo día, y Dios es fiel otra vez.' },
+  'salmos 27:1': { texto: 'Jehová es mi luz y mi salvación; ¿de quién temeré? Jehová es la fortaleza de mi vida; ¿de quién he de atemorizarme?', msg: 'Si Dios es tu luz y tu fortaleza, ¿de quién vas a temer?' },
+  'romanos 15:13': { texto: 'Y el Dios de esperanza os llene de todo gozo y paz en el creer, para que abundéis en esperanza por el poder del Espíritu Santo.', msg: 'Dios quiere llenarte de gozo, paz y esperanza.' },
+  'colosenses 3:23': { texto: 'Y todo lo que hagáis, hacedlo de corazón, como para el Señor y no para los hombres.', msg: 'Haz todo como para Dios, no para impresionar a la gente.' },
+  'santiago 1:5': { texto: 'Y si alguno de vosotros tiene falta de sabiduría, pídala a Dios, el cual da a todos abundantemente y sin reproche, y le será dada.', msg: 'Si no sabes qué hacer, pídele sabiduría a Dios. Él da sin reproche.' },
+  '1 tesalonicenses 5:16': { texto: 'Estad siempre gozosos.', msg: 'El gozo no depende de lo que pasa, depende de quién está contigo.' },
+  'salmos 100:4': { texto: 'Entrad por sus puertas con acción de gracias, por sus atrios con alabanza; alabadle, bendecid su nombre.', msg: 'Empieza tu día con gratitud, eso cambia todo.' },
+  'miqueas 6:8': { texto: 'Oh hombre, él te ha declarado lo que es bueno, y qué pide Jehová de ti: solamente hacer justicia, y amar misericordia, y humillarte ante tu Dios.', msg: 'Dios pide algo simple: justicia, misericordia y humildad.' },
+  'mateo 28:20': { texto: 'He aquí yo estoy con vosotros todos los días, hasta el fin del mundo. Amén.', msg: 'Jesús prometió estar contigo todos los días. Todos.' },
+  'apocalipsis 21:4': { texto: 'Enjugará Dios toda lágrima de los ojos de ellos; y ya no habrá muerte, ni habrá más llanto, ni clamor, ni dolor; porque las primeras cosas pasaron.', msg: 'Un día Dios secará toda lágrima. El dolor no es para siempre.' },
+  'juan 1:1': { texto: 'En el principio era el Verbo, y el Verbo era con Dios, y el Verbo era Dios.', msg: 'Jesús existe desde el principio. Él es Dios.' },
+  'genesis 1:1': { texto: 'En el principio creó Dios los cielos y la tierra.', msg: 'Todo empezó con Dios. Y tu historia también está en sus manos.' },
+  'exodo 20:12': { texto: 'Honra a tu padre y a tu madre, para que tus días se alarguen en la tierra que Jehová tu Dios te da.', msg: 'Honrar a tus padres trae bendición a tu vida.' },
+};
+const VERSICULOS_POR_TEMA = {
+  ansiedad: ['filipenses 4:6','1 pedro 5:7','mateo 11:28','salmos 46:1'],
+  miedo: ['isaias 41:10','josue 1:9','salmos 27:1','salmos 23:4'],
+  amor: ['juan 3:16','1 corintios 13:4','1 juan 4:19','romanos 8:28'],
+  fe: ['hebreos 11:1','marcos 11:24','proverbios 3:5','mateo 6:33'],
+  esperanza: ['jeremias 29:11','romanos 15:13','lamentaciones 3:23','isaias 40:31'],
+  perdon: ['2 corintios 5:17','1 juan 4:19','lamentaciones 3:22','salmos 34:18'],
+  fuerza: ['filipenses 4:13','isaias 40:31','salmos 46:1','josue 1:9'],
+  tristeza: ['salmos 34:18','apocalipsis 21:4','mateo 11:28','salmos 23:4'],
+  gratitud: ['salmos 100:4','1 tesalonicenses 5:16','salmos 139:14','lamentaciones 3:23'],
+  paz: ['filipenses 4:7','juan 14:6','salmos 23:1','romanos 15:13'],
+  proposito: ['jeremias 29:11','proverbios 16:3','colosenses 3:23','romanos 12:2'],
+};
+function formatearVersiculo(ref, data) {
+  return `📖 ${ref} - Reina Valera 1960\nIglesia Cristiana Evangélica\n\n"${data.texto}"\n\n🤍 ${data.msg}`;
+}
+function esLibroCatolico(libroNorm) {
+  return LIBROS_CATOLICOS_NO_INCLUIDOS.some(c => libroNorm.includes(c));
+}
+// Buscar TODA la Biblia RVR1960 via Bolls.life - solo RVR60, 66 libros
+async function buscarVersiculoOnline(libroNorm, cap, vers) {
+  try {
+    const libroNum = LIBROS_EVANGELICOS[libroNorm];
+    if(!libroNum) return null;
+    // Bolls.life RVR60 = Reina Valera 1960
+    const res = await fetch(`https://bolls.life/get-text/RVR60/${libroNum}/${cap}/${vers}/`);
+    const data = await res.json();
+    if(data && data[0] && data[0].text) {
+      const textoLimpio = data[0].text.replace(/<[^>]*>/g, '').trim();
+      return { texto: textoLimpio, msg: 'Dios te habla hoy a través de su Palabra. Guárdala en tu corazón.' };
+    }
+  } catch(e) {}
+  // Respaldo: bible-api con rvr
+  try {
+    const res2 = await fetch('https://bible-api.com/' + encodeURIComponent(`${libroNorm} ${cap}:${vers}`) + '?translation=rvr');
+    const d2 = await res2.json();
+    if(d2 && d2.text) return { texto: d2.text.replace(/\n/g, ' ').trim(), msg: 'Dios te habla hoy a través de su Palabra. Guárdala en tu corazón.' };
+  } catch(e) {}
+  return null;
+}
+function detectarVersiculo(t) {
+  const m = t.match(/([1-3]?\s?[a-záéíóúñ]+)\s+(\d+)\s*:\s*(\d+)/i);
+  if(!m) return null;
+  let libro = m[1].trim().toLowerCase();
+  const libroNorm = libro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  // Si es libro catolico, avisar
+  if(esLibroCatolico(libroNorm)) return { esCatolico: true, libro: libro, ref: libro + ' ' + m[2] + ':' + m[3] };
+  // Normalizar alias
+  const mapa = { 'salmo': 'salmos', 'cantares': 'cantares' };
+  let libroBuscar = mapa[libroNorm] || libroNorm;
+  for(const k of Object.keys(BIBLIA)) {
+    const kNorm = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if(kNorm === `${libroBuscar} ${m[2]}:${m[3]}`) return { key: k, ref: k.charAt(0).toUpperCase() + k.slice(1), libroNorm: libroBuscar, cap: m[2], vers: m[3] };
+  }
+  const refBonito = libro.charAt(0).toUpperCase() + libro.slice(1) + ' ' + m[2] + ':' + m[3];
+  return { key: null, ref: refBonito, libroNorm: libroBuscar, cap: m[2], vers: m[3] };
+}
+function buscarItem(busqueda) {
+  busqueda = busqueda.toLowerCase().trim();
+  if(!busqueda) return null;
+  if(!isNaN(busqueda)) return lista.find(x => String(x.codigo) === busqueda);
+  return lista.find(x => x.nombres.some(n => n.toLowerCase().includes(busqueda)));
+}
+function buscarDuplicados(nombresNuevos) {
+  const duplicados = [];
+  const todosEnLista = [];
+  lista.forEach(item => { item.nombres.forEach(n => todosEnLista.push({ nombre: n, codigo: item.codigo })); });
+  nombresNuevos.forEach(nn => {
+    const nnNorm = normalizarNombre(nn);
+    const exacto = todosEnLista.find(x => normalizarNombre(x.nombre) === nnNorm);
+    if(exacto) { duplicados.push({ nuevo: nn, existente: exacto.nombre, codigo: exacto.codigo }); return; }
+    const palabras = nnNorm.split(' ');
+    if(palabras.length === 1) {
+      const parecido = todosEnLista.find(x => { const en = normalizarNombre(x.nombre).split(' '); return en[0] === nnNorm && en.length > 1; });
+      if(parecido) { duplicados.push({ nuevo: nn, existente: parecido.nombre, codigo: parecido.codigo }); return; }
+    }
+    const repetidoEnLote = nombresNuevos.filter(x => normalizarNombre(x) === nnNorm).length > 1;
+    if(repetidoEnLote && !duplicados.find(d => d.nuevo === nn)) duplicados.push({ nuevo: nn, existente: nn, codigo: 'en tu mensaje' });
+  });
+  return duplicados;
 }
 const CODIGO_GRUPO = 'HPGP7cVFbgfLEmBV2LnBLC';
 let ID_GRUPO_IGLESIA = '';
-const NOMBRES_YA_PAGARON = ['Ruth','Oliver','Cesia','Juanjooo','Jhon David','Aarón','Madelen','Jhon Jesus','Franco','Danna Lucia','Sarita','Naho','Gabo','Matias','Bebi','Juan Matias','Elda','Josue','Jhon Jairo','Yuren Matinez','Genesis','Mathias','Yoseph','Antony'];
+let cacheGrupoMetadata = null;
+const NOMBRES_YA_PAGARON = ['Ruth','Oliver','Cesia','Juanjooo','Jhon David','Aarón','Madelen','Jhon Jesus','Franco','Danna Lucia','Sarita','Naho','Gabo','Bebi','Juan Matias','Elda','Josue','Jhon Jairo','Yuren Matinez','Genesis','Mathias','Yoseph','Antony','Matías Ara.','Leonel','Valera','Danna Nicol','Yuliana Torre','Gabriela Tapia','Fernanda','Mayte Arcani'];
 let lista = NOMBRES_YA_PAGARON.map((n, i) => ({ nombres: [n], pagadorJid: '', pagadorNombre: n, cantidad: 1, total: 10, metodo: 'YAPE', estado: 'PAGADO', codigo: i + 1 }));
 let estados = {};
-let codigoCounter = 1001 + 24;
+let codigoCounter = 1028;
 let intentosCodigo = 0;
 let yaPidolCodigo = false;
 let transaccionesUsadas = new Set();
-// Mapa LID -> telefono para admins, se aprende cuando hablan
 let mapaLidAdmin = {};
 let ultimoIndiceBienvenida = -1;
 function esDespuesDelEvento() {
@@ -95,7 +244,7 @@ function textoBienvenida(nombre) {
   if(esDespuesDelEvento()) {
     return `Hola ${nombre} 👋🤍\n\n¡Bienvenido/a a esta familia! Nos alegra muchísimo tenerte aquí.\n\nDios te bendiga, aquí crecemos juntos en fe y amistad ✨\n\nSi necesitas algo, escríbenos, estamos para ti 🙏`;
   }
-  return `${mensajeCuentaRegresiva()}\n\n¡La cuenta regresiva comenzó! ⏳ Prepárate para una noche llena de risas, juegos, sorpresas y mucha diversión.\n\n🔥 NAVIDAD EN MODO ON ¡Pijamas puestas, diversión activada!\n\n📌 ¡IMPORTANTE! No olvides:\n* Inscribirte para confirmar tu participación.\n* Realizar tu aporte de Bs 10 para nuestra cena navideña.\n\n¡Queremos contar contigo! No te quedes fuera de esta noche especial.\n\n🤍 ¡Nos vemos este sábado 19!\n\nHola ${nombre} 👋 ¡Vamos a anotarte!\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.\n\n¿Para cuántas personas vas a pagar?\nEscribe un número del 1 al 10 👇`;
+  return `${mensajeCuentaRegresiva()}\n\n¡La cuenta regresiva comenzó! ⏳ Prepárate para una noche llena de risas, juegos, sorpresas y mucha diversión.\n\n🔥 NAVIDAD EN MODO ON ¡Pijamas puestas, diversión activada!\n\n📌 ¡IMPORTANTE! No olvides:\n* Inscribirte para confirmar tu participación.\n* Realizar tu aporte de Bs 10 para nuestra cena navideña.\n\n¡Queremos contar contigo! No te quedes fuera de esta noche especial.\n\n🤍 ¡Nos vemos este sábado 19!\n\nHola ${nombre} 👋 ¡Vamos a anotarte!\n\nPrecio: ${PRECIO_POR_PERSONA} Bs por persona.\n\n¿Para cuántas personas vas a pagar?\nEscribe un número del 1 al 10 👇\n\nSi te equivocas, escribe *cancelar* en cualquier momento.`;
 }
 function textoAQuienPago() {
   return `Le pagas a:\n\n👤 ${NOMBRE_CUENTA}\n📱 Yape: ${CUENTA_DESTINO}\n💰 10 Bs por persona\n\nTe mando el QR aquí abajo 👇\nDespués de pagar, manda aquí la foto de tu comprobante y yo lo verifico ✅`;
@@ -109,13 +258,19 @@ async function mandarQRaQuienPago(sock, jid) {
   catch(e) { await sock.sendMessage(jid, { text: textoAQuienPago() }); }
 }
 function esIntencionPago(t) {
-  return t.includes('quiero pagar') || t.includes('a quien pago') || t.includes('a quién pago') || t.includes('a quien le pago') || t.includes('a quién le pago') || t.includes('como pago') || t.includes('cómo pago') || t.includes('donde pago') || t.includes('dónde pago') || t.includes('donde se paga') || t.includes('quien cobra') || t.includes('quién cobra') || t.includes('a quien se paga') || t === 'pagar' || t === 'pago';
+  return t.includes('quiero pagar') || t.includes('quiero inscribir') || t === 'inscribir' || t === 'inscribirme' || t.includes('a quien pago') || t.includes('a quién pago') || t.includes('a quien le pago') || t.includes('a quién le pago') || t.includes('como pago') || t.includes('cómo pago') || t.includes('donde pago') || t.includes('dónde pago') || t.includes('donde se paga') || t.includes('quien cobra') || t.includes('quién cobra') || t.includes('a quien se paga') || t === 'pagar' || t === 'pago';
 }
 function esPreguntaAQuienPago(t) {
   return t.includes('a quien pago') || t.includes('a quién pago') || t.includes('a quien le pago') || t.includes('a quién le pago') || t.includes('quien cobra') || t.includes('quién cobra') || t.includes('a quien se paga');
 }
+function esCancelar(t) {
+  return t === 'cancelar' || t === 'cancelar pago' || t.startsWith('cancelar ') || t === 'quiero cancelar' || t === 'cancela' || t === 'ya no quiero' || t === 'me arrepenti' || t === 'me arrepentí';
+}
+function esCambiar(t) {
+  return t === 'cambiar' || t === 'cambiar cantidad' || t.includes('cambiar cantidad') || t.includes('modificar') || t === 'cambiar numero' || t === 'cambiar número' || t.includes('me equivoque') || t.includes('me equivoqué');
+}
 function esComandoAdmin(t) {
-  return t.startsWith('!agregar') || t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar') || t.startsWith('!pendiente') || t.startsWith('!pagado') || t.startsWith('!buscar') || t.startsWith('!confirmar') || t === '!ayuda' || t === '!comandos' || t === '!lista';
+  return t.startsWith('!agregar') || t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar') || t.startsWith('!pendiente') || t.startsWith('!pagado') || t.startsWith('!buscar') || t.startsWith('!confirmar') || t === '!ayuda' || t === '!comandos' || t === '!lista' || t === '!miid';
 }
 function textoLista() {
   if(lista.length === 0) return `${mensajeCuentaRegresiva()}\n\n📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
@@ -145,11 +300,39 @@ async function mandarAvisoPagando(sock, nombres, total, metodoTxt) {
   try { if(!ID_GRUPO_IGLESIA) return; await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${nombres.join(', ')} está por pagar ${total} Bs ${metodoTxt}, esperando confirmación...` }); }
   catch(e) {}
 }
-function buscarItem(busqueda) {
-  busqueda = busqueda.toLowerCase().trim();
-  if(!busqueda) return null;
-  if(!isNaN(busqueda)) return lista.find(x => String(x.codigo) === busqueda);
-  return lista.find(x => x.nombres.some(n => n.toLowerCase().includes(busqueda)));
+async function resolverTelefonoDesdeLid(sock, lidJid, groupId) {
+  try {
+    if(!lidJid || !lidJid.includes('@lid')) return null;
+    if(!cacheGrupoMetadata) {
+      cacheGrupoMetadata = await sock.groupMetadata(groupId);
+      setTimeout(() => { cacheGrupoMetadata = null; }, 60000);
+    }
+    for(const p of cacheGrupoMetadata.participants) {
+      const pid = p.id || '';
+      const pPhone = p.phoneNumber || p.jid || '';
+      if(pid === lidJid) {
+        if(pPhone && pPhone.includes('@s.whatsapp.net')) return pPhone;
+        if(pPhone) return pPhone + '@s.whatsapp.net';
+      }
+    }
+    if(sock.getJidFromLid) {
+      try { const tel = await sock.getJidFromLid(lidJid); if(tel) return tel; } catch(e) {}
+    }
+  } catch(e) {}
+  return null;
+}
+async function esAdminReal(sock, quienEs, quienEsAlt, groupId) {
+  if(esAdminSimple(quienEs) || esAdminSimple(quienEsAlt)) return true;
+  if(mapaLidAdmin[quienEs] && esAdminSimple(mapaLidAdmin[quienEs])) return true;
+  if(groupId && quienEs && quienEs.includes('@lid')) {
+    const tel = await resolverTelefonoDesdeLid(sock, quienEs, groupId);
+    if(tel) { mapaLidAdmin[quienEs] = tel; if(esAdminSimple(tel)) return true; }
+  }
+  if(quienEsAlt && quienEsAlt.includes('@lid') && groupId) {
+    const tel2 = await resolverTelefonoDesdeLid(sock, quienEsAlt, groupId);
+    if(tel2 && esAdminSimple(tel2)) return true;
+  }
+  return false;
 }
 function buscarEstado(jid) {
   if(estados[jid]) return estados[jid];
@@ -162,6 +345,11 @@ function guardarEstado(jid, estado) {
   const norm = normalizarJid(jid);
   estados[norm + '@s.whatsapp.net'] = estado;
   estados[norm + '@lid'] = estado;
+}
+function textoMenuPendiente(estado) {
+  const nombres = estado.item ? estado.item.nombres.join(', ') : (estado.nombres || []).join(', ');
+  const total = estado.total || (estado.cantidad * PRECIO_POR_PERSONA);
+  return `⏳ Tienes un pago pendiente:\n\nNombres: ${nombres}\nTotal: ${total} Bs\nCódigo: ${estado.codigo}\n\n¿Qué quieres hacer?\n\nEscribe:\n*1* - Cambiar cuántas personas inscribir\n*2* - Cancelar solo 1 persona (quitar 10 Bs)\n*3* - Cancelar TODO y empezar de cero\n*4* - Seguir con este pago, mándame el QR de nuevo\n\nO escribe *cancelar todo* o *cancelar 1* directo.`;
 }
 async function leerComprobante(buffer, totalEsperado) {
   try {
@@ -227,7 +415,7 @@ async function start() {
     const item = { nombres: estado.nombres, pagadorJid: jid, pagadorNombre: estado.nombrePagador, cantidad: estado.cantidad, total: total, metodo: metodo, estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE', codigo: codigo };
     lista.push(item);
     if(metodo === 'QR') {
-      try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `Aquí está el QR de Yape para pagar ${total} Bs (${estado.cantidad} personas x ${PRECIO_POR_PERSONA} Bs)\n\nA nombre de: ${NOMBRE_CUENTA}\nCuenta: ${CUENTA_DESTINO}\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\n1. Escanea este QR y paga ${total} Bs\n2. Saca captura de tu comprobante\n3. Manda aquí la foto del comprobante 📸\n\nYo lo leo y te confirmo solo ✅` }); }
+      try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `Aquí está el QR de Yape para pagar ${total} Bs (${estado.cantidad} personas x ${PRECIO_POR_PERSONA} Bs)\n\nA nombre de: ${NOMBRE_CUENTA}\nCuenta: ${CUENTA_DESTINO}\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\n1. Escanea este QR y paga ${total} Bs\n2. Saca captura de tu comprobante\n3. Manda aquí la foto del comprobante 📸\n\nYo lo leo y te confirmo solo ✅\n\nSi te equivocaste, escribe *cancelar* y te doy opciones.` }); }
       catch(e) { await sock.sendMessage(jid, { text: `Paga ${total} Bs al Yape de ${NOMBRE_CUENTA} ${CUENTA_DESTINO}. Código: ${codigo}. Manda aquí la foto de tu comprobante 📸` }); }
       const nuevoEstado = { paso: 'ESPERANDO_COMPROBANTE', codigo: codigo, total: total, item: item, nombrePagador: estado.nombrePagador };
       guardarEstado(jid, nuevoEstado);
@@ -235,32 +423,123 @@ async function start() {
       await mandarAvisoPagando(sock, estado.nombres, total, 'por Yape');
     } else {
       delete estados[jid];
-      await sock.sendMessage(jid, { text: `Listo, quedaste anotado como pago en efectivo 💵\nTotal: ${total} Bs\n\nCuando le des el efectivo a ${NOMBRE_CUENTA}, él lo confirma y te pongo como Pagado ✅` });
+      await sock.sendMessage(jid, { text: `Listo, quedaste anotado como pago en efectivo 💵\nTotal: ${total} Bs\n\nCuando le des el efectivo a ${NOMBRE_CUENTA}, él lo confirma y te pongo como Pagado ✅\n\nSi te equivocaste, escribe *cancelar*.` });
       await sock.sendMessage(NUMERO_TESORERO, { text: `💵 ${estado.nombrePagador} dice que pagó ${total} Bs en efectivo.\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\n¿Lo confirmas?\nResponde *!confirmar ${codigo}* para confirmar.` });
       await mandarAvisoPagando(sock, estado.nombres, total, 'en efectivo');
     }
   }
-  async function manejarComandoAdmin(sock, jidRespuesta, quienEs, quienEsAlt, texto, esGrupo) {
-    const t = texto.toLowerCase().trim();
-    // Aprender LID: si viene Alt con telefono, guardar mapa
-    if(quienEsAlt && quienEs && quienEs.includes('@lid') && quienEsAlt.includes('@s.whatsapp.net')) {
-      mapaLidAdmin[quienEs] = quienEsAlt;
+  async function manejarCancelarOCambiar(sock, jid, estado, t, texto, nombre) {
+    if(!estado) {
+      await sock.sendMessage(jid, { text: `No tienes ningún pago pendiente por cancelar.\n\nEscribe *quiero pagar* para empezar uno nuevo.` });
+      return true;
     }
-    if(quienEs && mapaLidAdmin[quienEs]) quienEsAlt = mapaLidAdmin[quienEs];
-    const soyAdmin = esAdmin(quienEs, quienEsAlt) || (quienEsAlt && esAdmin(quienEsAlt, quienEs));
+    if(estado.paso === 'MENU_CANCELAR') {
+      if(t === '1' || t.includes('cambiar')) {
+        if(estado.item) lista = lista.filter(x => x !== estado.item);
+        guardarEstado(jid, { paso: 'CANTIDAD', nombrePagador: nombre });
+        await sock.sendMessage(jid, { text: `Listo, vamos a cambiarlo 👍\n\n¿Para cuántas personas vas a pagar ahora?\nEscribe un número del 1 al 10 👇` });
+        return true;
+      }
+      if(t === '2' || t === 'cancelar 1' || t.includes('solo 1') || t.includes('solo uno') || t.includes('solo mi') || t.includes('solo yo')) {
+        if(!estado.item || estado.item.nombres.length <= 1) {
+          await sock.sendMessage(jid, { text: `Solo tienes 1 persona, no puedo quitar 1 y dejar 0.\n\n¿Quieres cancelar TODO?\nEscribe *cancelar todo*` });
+          return true;
+        }
+        const quitado = estado.item.nombres.pop();
+        estado.item.cantidad = estado.item.nombres.length;
+        estado.item.total = estado.item.cantidad * PRECIO_POR_PERSONA;
+        estado.total = estado.item.total;
+        estado.paso = 'ESPERANDO_COMPROBANTE';
+        guardarEstado(jid, estado);
+        try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `Listo, quité a ${quitado} ❌\n\nAhora te quedan: ${estado.item.nombres.join(', ')}\nNuevo total: ${estado.total} Bs (${estado.item.cantidad} personas)\nCódigo: ${estado.codigo}\n\nPaga ${estado.total} Bs con este QR y mándame la foto 📸\n\nSi te equivocaste otra vez, escribe *cancelar*.` }); }
+        catch(e) { await sock.sendMessage(jid, { text: `Listo, quité a ${quitado}. Nuevo total: ${estado.total} Bs. Paga y manda foto.` }); }
+        return true;
+      }
+      if(t === '3' || t === 'cancelar todo' || t === 'cancelar toda' || t === 'todo') {
+        if(estado.item) lista = lista.filter(x => x !== estado.item);
+        delete estados[jid];
+        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO tu pago.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *inscribir* 🙏` });
+        return true;
+      }
+      if(t === '4' || t === 'seguir' || t === 'continuar') {
+        estado.paso = 'ESPERANDO_COMPROBANTE';
+        guardarEstado(jid, estado);
+        try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `Aquí va de nuevo el QR 👇\n\nPaga ${estado.total} Bs (${estado.item.nombres.join(', ')})\nCódigo: ${estado.codigo}\n\nManda la foto del comprobante 📸` }); }
+        catch(e) { await sock.sendMessage(jid, { text: `Seguimos con tu pago de ${estado.total} Bs. Manda la foto.` }); }
+        return true;
+      }
+      await sock.sendMessage(jid, { text: textoMenuPendiente(estado) });
+      return true;
+    }
+    if(estado.paso === 'CANTIDAD' || estado.paso === 'NOMBRES' || estado.paso === 'METODO') {
+      if(esCancelar(t) || t === 'cancelar todo') {
+        delete estados[jid];
+        await sock.sendMessage(jid, { text: `✅ Cancelado. No quedaste anotado.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* 🙏` });
+        return true;
+      }
+      return false;
+    }
+    if(estado.paso === 'ESPERANDO_COMPROBANTE') {
+      if(t === 'cancelar todo' || t === 'cancelar toda' || t === '3') {
+        if(estado.item) lista = lista.filter(x => x !== estado.item);
+        delete estados[jid];
+        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO tu pago.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *inscribir* 🙏` });
+        return true;
+      }
+      if(t === 'cancelar 1' || t.includes('solo 1') || t.includes('solo mi') || t.includes('solo yo')) {
+        estado.paso = 'MENU_CANCELAR';
+        guardarEstado(jid, estado);
+        return await manejarCancelarOCambiar(sock, jid, estado, '2', '2', nombre);
+      }
+      if(esCambiar(t) || t === '1') {
+        if(estado.item) lista = lista.filter(x => x !== estado.item);
+        guardarEstado(jid, { paso: 'CANTIDAD', nombrePagador: nombre });
+        await sock.sendMessage(jid, { text: `Listo, vamos a cambiarlo 👍\n\n¿Para cuántas personas vas a pagar ahora?\nEscribe un número del 1 al 10 👇` });
+        return true;
+      }
+      if(esCancelar(t) || t === 'cancelar') {
+        estado.paso = 'MENU_CANCELAR';
+        guardarEstado(jid, estado);
+        await sock.sendMessage(jid, { text: textoMenuPendiente(estado) });
+        return true;
+      }
+      if(esIntencionPago(t)) {
+        estado.paso = 'MENU_CANCELAR';
+        guardarEstado(jid, estado);
+        await sock.sendMessage(jid, { text: `Ya tienes un pago pendiente, no te hago otro para no duplicar.\n\n` + textoMenuPendiente(estado) });
+        return true;
+      }
+    }
+    return false;
+  }
+  async function manejarComandoAdmin(sock, jidRespuesta, quienEs, quienEsAlt, texto, esGrupo, groupId) {
+    const t = texto.toLowerCase().trim();
+    if(t === '!miid') {
+      await sock.sendMessage(jidRespuesta, { text: `Tu ID es:\n${quienEs}\nAlt:\n${quienEsAlt || 'sin alt'}\n\nPásale este ID a Luis para que lo agregue como admin.` });
+      return true;
+    }
+    const soyAdmin = await esAdminReal(sock, quienEs, quienEsAlt, groupId);
     if(!soyAdmin) {
-      await sock.sendMessage(jidRespuesta, { text: `⛔ Solo los administradores pueden usar este comando.` });
+      await sock.sendMessage(jidRespuesta, { text: `⛔ Solo los administradores pueden usar este comando.\nEscribe !miid y pásale tu ID a Luis.` });
       return true;
     }
     if(t === '!lista') { await sock.sendMessage(jidRespuesta, { text: textoLista() }); return true; }
     if(t === '!ayuda' || t === '!comandos') {
-      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN (solo admins):\n\n!lista - ver lista\n!agregar Maria, Juan - agregar en efectivo pagado\n!eliminar Ruth - borrar a alguien\n!eliminar Matias, Maria - borrar varios\n!cancelar 1025 - cancelar por código\n!pendiente Ruth - pasar a pendiente\n!pagado Ruth - pasar a pagado\n!buscar Juan - buscar a alguien\n!confirmar 1025 - confirmar pago en revisión\n!ayuda - ver esto` });
+      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN (solo admins):\n\n!lista - ver lista\n!agregar Maria, Juan - agregar en efectivo pagado\n!eliminar Ruth - borrar a alguien\n!eliminar Matias, Maria - borrar varios\n!cancelar 1025 - cancelar por código\n!pendiente Ruth - pasar a pendiente\n!pagado Ruth - pasar a pagado\n!buscar Juan - buscar a alguien\n!confirmar 1025 - confirmar pago en revisión\n!miid - ver tu ID para ser admin\n!ayuda - ver esto` });
       return true;
     }
     if(t.startsWith('!agregar')) {
-      const nombresTexto = texto.replace(/!agregar/i, '').trim();
+      const nombresTexto = texto.replace(/!agregar/i, '').trim().replace(/ forzar$/i, '');
       const nombres = nombresTexto.split(',').map(s => s.trim()).filter(Boolean);
       if(nombres.length === 0) { await sock.sendMessage(jidRespuesta, { text: `Escribe así:\n!agregar Maria Perez\nO así:\n!agregar Juan, Pedro, Ana` }); return true; }
+      const dups = buscarDuplicados(nombres);
+      if(dups.length > 0 && !t.includes('forzar')) {
+        let msg = `⚠️ Ojo, estos nombres ya están en la lista:\n\n`;
+        dups.forEach(d => { msg += `- ${d.nuevo} ya existe como "${d.existente}" [${d.codigo}]\n`; });
+        msg += `\nModifícalo o agrégale el apellido.\nEj: ${dups[0].nuevo} Perez\n\nSi de verdad es otra persona, escribe:\n!agregar ${nombres.join(', ')} forzar`;
+        await sock.sendMessage(jidRespuesta, { text: msg });
+        return true;
+      }
       const codigo = codigoCounter++;
       const item = { nombres: nombres, pagadorJid: quienEs, pagadorNombre: 'Admin', cantidad: nombres.length, total: nombres.length * PRECIO_POR_PERSONA, metodo: 'EFECTIVO', estado: 'PAGADO', codigo: codigo };
       lista.push(item);
@@ -270,14 +549,11 @@ async function start() {
     }
     if(t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar')) {
       const busquedaFull = texto.replace(/!eliminar|!borrar|!cancelar/i, '').trim();
-      // Soporta varios: !eliminar Matias, Maria  o  !eliminar 1025
       const partes = busquedaFull.split(',').map(s => s.trim()).filter(Boolean);
       let eliminados = [];
-      let noEncontrados = [];
       for(const parte of partes) {
         const item = buscarItem(parte);
-        if(!item) { noEncontrados.push(parte); continue; }
-        // Si el item tiene varios nombres y solo pides uno, quitar solo ese nombre
+        if(!item) continue;
         if(item.nombres.length > 1 && isNaN(parte)) {
           const nombreABorrar = item.nombres.find(n => n.toLowerCase().includes(parte.toLowerCase()));
           if(nombreABorrar) {
@@ -337,6 +613,67 @@ async function start() {
     }
     return false;
   }
+  async function manejarBiblia(sock, jidRespuesta, t, texto) {
+    const detectado = detectarVersiculo(t);
+    if(detectado) {
+      if(detectado.esCatolico) {
+        await sock.sendMessage(jidRespuesta, { text: `⛔ El libro "${detectado.libro}" no está en nuestra Biblia.\n\nNosotros usamos *Reina Valera 1960*, Iglesia Cristiana Evangélica, 66 libros.\nEse libro es de la Biblia católica, no lo usamos.\n\nPrueba con: *Juan 3:16*, *Salmos 23:1*, *Romanos 8:28*` });
+        return true;
+      }
+      if(detectado.key && BIBLIA[detectado.key]) {
+        await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(detectado.ref, BIBLIA[detectado.key]) });
+        return true;
+      }
+      // TODA LA BIBLIA RVR1960 via Bolls RVR60
+      const online = await buscarVersiculoOnline(detectado.libroNorm, detectado.cap, detectado.vers);
+      if(online) {
+        await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(detectado.ref, online) });
+        return true;
+      }
+      await sock.sendMessage(jidRespuesta, { text: `No encontré ${detectado.ref} en Reina Valera 1960.\nIntenta con otro, ej: *Juan 3:16* o *Salmos 23:1*` });
+      return true;
+    }
+    const temas = Object.keys(VERSICULOS_POR_TEMA);
+    for(const tema of temas) {
+      if(t.includes(tema)) {
+        const opciones = VERSICULOS_POR_TEMA[tema];
+        const key = opciones[Math.floor(Math.random() * opciones.length)];
+        const ref = key.charAt(0).toUpperCase() + key.slice(1);
+        await sock.sendMessage(jidRespuesta, { text: `📖 Para ${tema} - Reina Valera 1960:\n\n` + formatearVersiculo(ref, BIBLIA[key]) });
+        return true;
+      }
+    }
+    if(t === 'versiculo' || t === 'versículo' || t.includes('dame un versiculo') || t.includes('dame un versículo') || t.includes('versiculo del dia') || t.includes('versículo del día') || t === 'un versiculo' || t === 'quiero un versiculo') {
+      const keys = Object.keys(BIBLIA);
+      const key = keys[Math.floor(Math.random() * keys.length)];
+      const ref = key.charAt(0).toUpperCase() + key.slice(1);
+      await sock.sendMessage(jidRespuesta, { text: `📖 Versículo para ti hoy - Reina Valera 1960:\n\n` + formatearVersiculo(ref, BIBLIA[key]) });
+      return true;
+    }
+    if(t.startsWith('!versiculo') || t.startsWith('!versículo') || t.startsWith('!biblia')) {
+      const refTexto = texto.replace(/!versiculo|!versículo|!biblia/i, '').trim();
+      if(!refTexto) {
+        await sock.sendMessage(jidRespuesta, { text: `Escribe así (Reina Valera 1960):\n!versiculo Juan 3:16\n!versiculo Salmos 23:1\nO solo escribe: *versiculo* para uno al azar` });
+        return true;
+      }
+      const d2 = detectarVersiculo(refTexto.toLowerCase());
+      if(d2 && d2.esCatolico) {
+        await sock.sendMessage(jidRespuesta, { text: `⛔ Ese libro no está en nuestra Biblia Reina Valera 1960 evangélica (66 libros).` });
+        return true;
+      }
+      if(d2 && d2.key && BIBLIA[d2.key]) {
+        await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(d2.ref, BIBLIA[d2.key]) });
+        return true;
+      }
+      if(d2) {
+        const on2 = await buscarVersiculoOnline(d2.libroNorm, d2.cap, d2.vers);
+        if(on2) { await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(d2.ref, on2) }); return true; }
+      }
+      await sock.sendMessage(jidRespuesta, { text: `No encontré ${refTexto} en Reina Valera 1960. Prueba: Juan 3:16` });
+      return true;
+    }
+    return false;
+  }
   sock.ev.on('messages.upsert', async ({messages}) => {
     try {
       const m = messages[0];
@@ -346,10 +683,6 @@ async function start() {
       const nombre = m.pushName || 'Usuario';
       const quienEs = esGrupo ? (m.key.participant || m.key.participantAlt) : jid;
       const quienEsAlt = esGrupo ? (m.key.participantAlt || m.key.participant) : (m.key.remoteJidAlt || jid);
-      // Si el admin escribe desde su LID, aprender que ese LID es su telefono
-      if(quienEsAlt && quienEsAlt.includes('@s.whatsapp.net') && quienEs && quienEs.includes('@lid')) {
-        mapaLidAdmin[quienEs] = quienEsAlt;
-      }
       if(m.message.imageMessage && !esGrupo) {
         const estado = buscarEstado(jid);
         if(estado && estado.paso === 'ESPERANDO_COMPROBANTE') {
@@ -387,11 +720,18 @@ async function start() {
       let t = texto.toLowerCase().trim();
       if(esGrupo && t === '!id') { await sock.sendMessage(jid, { text: `ID de este grupo:\n${jid}` }); return; }
       if(esComandoAdmin(t)) {
-        if(esGrupo) { await manejarComandoAdmin(sock, jid, quienEs, quienEsAlt, texto, true); return; }
+        if(esGrupo) { await manejarComandoAdmin(sock, jid, quienEs, quienEsAlt, texto, true, jid); return; }
         else {
           if(t === '!lista') { await sock.sendMessage(jid, { text: textoLista() }); return; }
-          const fueAdmin = await manejarComandoAdmin(sock, jid, jid, quienEsAlt, texto, false);
+          const fueAdmin = await manejarComandoAdmin(sock, jid, jid, quienEsAlt, texto, false, null);
           if(fueAdmin) return;
+        }
+      }
+      if(!esGrupo || t.includes('versiculo') || t.includes('versículo') || t.includes('biblia') || detectarVersiculo(t)) {
+        const estadoBiblia = !esGrupo ? buscarEstado(jid) : null;
+        if(esGrupo || !estadoBiblia || estadoBiblia.paso === 'MENU_CANCELAR') {
+          const fueBiblia = await manejarBiblia(sock, jid, t, texto);
+          if(fueBiblia) return;
         }
       }
       if(esGrupo && esIntencionPago(t)) {
@@ -409,7 +749,17 @@ async function start() {
       if(esGrupo) return;
       const soloNumero = t.match(/^\d+$/);
       let estado = buscarEstado(jid);
+      if(estado && (esCancelar(t) || esCambiar(t) || esIntencionPago(t) || estado.paso === 'MENU_CANCELAR')) {
+        if(!(estado.paso === 'CANTIDAD' && esIntencionPago(t) && !esCancelar(t) && !esCambiar(t))) {
+          const manejado = await manejarCancelarOCambiar(sock, jid, estado, t, texto, nombre);
+          if(manejado) return;
+        }
+      }
       if(!estado) {
+        if(esCancelar(t)) {
+          await sock.sendMessage(jid, { text: `No tienes ningún pago pendiente por cancelar.\n\nEscribe *quiero pagar* para empezar uno nuevo.` });
+          return;
+        }
         if(esPreguntaAQuienPago(t)) {
           await mandarQRaQuienPago(sock, jid);
           guardarEstado(jid, { paso: 'CANTIDAD', nombrePagador: nombre });
@@ -429,7 +779,7 @@ async function start() {
       }
       if(estado.paso === 'ESPERANDO_COMPROBANTE') {
         if(esPreguntaAQuienPago(t)) { await mandarQRaQuienPago(sock, jid); return; }
-        await sock.sendMessage(jid, { text: `Ya te mandé el QR ✅\n\nAhora solo falta que pagues ${estado.total} Bs y me mandes aquí la FOTO de tu comprobante 📸\n\nNo escribas texto, manda la captura del Yape.` });
+        await sock.sendMessage(jid, { text: `Ya te mandé el QR ✅\n\nAhora solo falta que pagues ${estado.total} Bs y me mandes aquí la FOTO de tu comprobante 📸\n\nNo escribas texto, manda la captura del Yape.\n\nSi te equivocaste, escribe *cancelar* y te doy opciones.` });
         return;
       }
       if(estado.paso === 'CANTIDAD') {
@@ -445,15 +795,23 @@ async function start() {
       if(estado.paso === 'NOMBRES') {
         const nombres = texto.split(',').map(s => s.trim()).filter(Boolean);
         if(nombres.length === 0) return;
+        const dups = buscarDuplicados(nombres);
+        if(dups.length > 0) {
+          let msg = `⚠️ Ojo, este nombre ya está en la lista:\n\n`;
+          dups.forEach(d => { msg += `- "${d.nuevo}" ya existe como "${d.existente}" [${d.codigo}]\n`; });
+          msg += `\nPara no confundirnos, modifícalo o agrégale tu apellido.\nEj: ${dups[0].nuevo} Perez, ${dups[0].nuevo} Ara.\n\nVuelve a mandarme los nombres corregidos 👇\n\nSi te equivocaste de cantidad, escribe *cancelar*`;
+          await sock.sendMessage(jid, { text: msg });
+          return;
+        }
         estado.nombres = nombres;
         estado.paso = 'METODO';
-        await sock.sendMessage(jid, { text: `Listo, anoté: ${nombres.join(', ')}\n\n¿Como vas a pagar?\nEscribe:\n*1* para Yape 📱 a ${NOMBRE_CUENTA}\n*2* para En efectivo 💵` });
+        await sock.sendMessage(jid, { text: `Listo, anoté: ${nombres.join(', ')}\n\n¿Como vas a pagar?\nEscribe:\n*1* para Yape 📱 a ${NOMBRE_CUENTA}\n*2* para En efectivo 💵\n\nSi te equivocaste, escribe *cancelar*` });
         return;
       }
       if(estado.paso === 'METODO') {
         if(t === '1' || t === 'qr' || t === 'yape') { await procesarPago(sock, jid, estado, 'QR'); return; }
         if(t === '2' || t === 'efectivo') { await procesarPago(sock, jid, estado, 'EFECTIVO'); return; }
-        await sock.sendMessage(jid, { text: `Escribe *1* para Yape o *2* para efectivo 👇` });
+        await sock.sendMessage(jid, { text: `Escribe *1* para Yape o *2* para efectivo 👇\nO *cancelar* para cancelar` });
         return;
       }
     } catch(e) { console.log('Error:', e.message); }
