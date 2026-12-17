@@ -18,10 +18,20 @@ const ADMINES = [
   '59175144764',
 ];
 const NUMERO_TESORERO = '59163604338@s.whatsapp.net';
-function esAdmin(jid) {
-  if(!jid) return false;
-  const numero = jid.split('@')[0].split(':')[0];
-  return ADMINES.includes(numero);
+// FIX ADMIN LID: revisa jid y jidAlt (telefono y lid)
+function esAdmin(jid, jidAlt) {
+  const revisar = [jid, jidAlt].filter(Boolean);
+  for(const j of revisar) {
+    const numero = j.split('@')[0].split(':')[0];
+    if(ADMINES.includes(numero)) return true;
+    // Si el jid es un numero de telefono con 591, tambien sin 591
+    if(numero.startsWith('591') && ADMINES.includes(numero)) return true;
+    if(ADMINES.some(a => a.endsWith(numero) || numero.endsWith(a.replace('591','')))) {
+      // Solo si es numero de telefono, no LID largo
+      if(/^\d{8,}$/.test(numero) && numero.length <= 12) return true;
+    }
+  }
+  return false;
 }
 function normalizarJid(jid) {
   if(!jid) return '';
@@ -36,7 +46,8 @@ let codigoCounter = 1001 + 24;
 let intentosCodigo = 0;
 let yaPidolCodigo = false;
 let transaccionesUsadas = new Set();
-// ===== BIENVENIDAS VARIADAS - NO SE REPITE LA MISMA SEGUIDA =====
+// Mapa LID -> telefono para admins, se aprende cuando hablan
+let mapaLidAdmin = {};
 let ultimoIndiceBienvenida = -1;
 function esDespuesDelEvento() {
   const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz' }));
@@ -52,7 +63,6 @@ function elegirBienvenida(listaMensajes) {
   return listaMensajes[idx];
 }
 function bienvenidaNuevoMiembro(mencion) {
-  // DESPUES DEL 19 - YA NO HABLA DEL EVENTO
   if(esDespuesDelEvento()) {
     return elegirBienvenida([
       `¡Bienvenido/a ${mencion}! 🤍✨\n\nDios te bendiga por llegar, esta familia te recibe con los brazos abiertos.\n\nAquí crecemos juntos en fe, amistad y propósito. ¡Qué bueno tenerte! 🙏`,
@@ -62,7 +72,6 @@ function bienvenidaNuevoMiembro(mencion) {
       `¡Bienvenido/a ${mencion}! 🤍🔥\n\n¡Qué alegría verte por aquí! Dios tiene planes grandes para ti.\n\nAquí estamos para crecer, reír y caminar juntos en fe ✨`
     ]);
   }
-  // HASTA EL 19 - NAVIDAD EN MODO ON
   return elegirBienvenida([
     `¡Bienvenido/a ${mencion}! 🤍🎄\n\n¡Qué alegría que estés aquí! Dios te trajo a esta familia para compartir una noche especial.\n\nNavidad en Modo ON te espera ✨ Escribe *quiero pagar* y te anoto 🙏`,
     `¡Bienvenido/a ${mencion}! 🤍✨\n\nDios te bendiga por llegar, esta familia te recibe con los brazos abiertos.\n\nVen a vivir Navidad en Modo ON con nosotros 🎄 Escribe *quiero pagar* 🙏`,
@@ -132,6 +141,10 @@ async function mandarListaAlGrupo(sock) {
   try { if(!ID_GRUPO_IGLESIA) return; await sock.sendMessage(ID_GRUPO_IGLESIA, { text: textoLista() }); }
   catch(e) { console.log('Error lista grupo:', e.message); }
 }
+async function mandarAvisoPagando(sock, nombres, total, metodoTxt) {
+  try { if(!ID_GRUPO_IGLESIA) return; await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${nombres.join(', ')} está por pagar ${total} Bs ${metodoTxt}, esperando confirmación...` }); }
+  catch(e) {}
+}
 function buscarItem(busqueda) {
   busqueda = busqueda.toLowerCase().trim();
   if(!busqueda) return null;
@@ -190,7 +203,6 @@ async function start() {
       else { setTimeout(start, 8000); }
     }
   });
-  // BIENVENIDA A NUEVOS MIEMBROS - VARIA Y CAMBIA DESPUES DEL 19
   sock.ev.on('group-participants.update', async (update) => {
     try {
       if(update.action !== 'add') return;
@@ -220,22 +232,29 @@ async function start() {
       const nuevoEstado = { paso: 'ESPERANDO_COMPROBANTE', codigo: codigo, total: total, item: item, nombrePagador: estado.nombrePagador };
       guardarEstado(jid, nuevoEstado);
       await sock.sendMessage(NUMERO_TESORERO, { text: `🔔 ${estado.nombrePagador} va a pagar ${total} Bs por Yape a ${NOMBRE_CUENTA}, código ${codigo}. Esperando su comprobante.` });
+      await mandarAvisoPagando(sock, estado.nombres, total, 'por Yape');
     } else {
       delete estados[jid];
       await sock.sendMessage(jid, { text: `Listo, quedaste anotado como pago en efectivo 💵\nTotal: ${total} Bs\n\nCuando le des el efectivo a ${NOMBRE_CUENTA}, él lo confirma y te pongo como Pagado ✅` });
       await sock.sendMessage(NUMERO_TESORERO, { text: `💵 ${estado.nombrePagador} dice que pagó ${total} Bs en efectivo.\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\n¿Lo confirmas?\nResponde *!confirmar ${codigo}* para confirmar.` });
+      await mandarAvisoPagando(sock, estado.nombres, total, 'en efectivo');
     }
-    await mandarListaAlGrupo(sock);
   }
-  async function manejarComandoAdmin(sock, jidRespuesta, quienEs, texto, esGrupo) {
+  async function manejarComandoAdmin(sock, jidRespuesta, quienEs, quienEsAlt, texto, esGrupo) {
     const t = texto.toLowerCase().trim();
-    if(!esAdmin(quienEs)) {
+    // Aprender LID: si viene Alt con telefono, guardar mapa
+    if(quienEsAlt && quienEs && quienEs.includes('@lid') && quienEsAlt.includes('@s.whatsapp.net')) {
+      mapaLidAdmin[quienEs] = quienEsAlt;
+    }
+    if(quienEs && mapaLidAdmin[quienEs]) quienEsAlt = mapaLidAdmin[quienEs];
+    const soyAdmin = esAdmin(quienEs, quienEsAlt) || (quienEsAlt && esAdmin(quienEsAlt, quienEs));
+    if(!soyAdmin) {
       await sock.sendMessage(jidRespuesta, { text: `⛔ Solo los administradores pueden usar este comando.` });
       return true;
     }
     if(t === '!lista') { await sock.sendMessage(jidRespuesta, { text: textoLista() }); return true; }
     if(t === '!ayuda' || t === '!comandos') {
-      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN (solo admins):\n\n!lista - ver lista\n!agregar Maria, Juan - agregar en efectivo pagado\n!eliminar Ruth - borrar a alguien\n!cancelar 1025 - cancelar por código\n!pendiente Ruth - pasar a pendiente\n!pagado Ruth - pasar a pagado\n!buscar Juan - buscar a alguien\n!confirmar 1025 - confirmar pago en revisión\n!ayuda - ver esto` });
+      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN (solo admins):\n\n!lista - ver lista\n!agregar Maria, Juan - agregar en efectivo pagado\n!eliminar Ruth - borrar a alguien\n!eliminar Matias, Maria - borrar varios\n!cancelar 1025 - cancelar por código\n!pendiente Ruth - pasar a pendiente\n!pagado Ruth - pasar a pagado\n!buscar Juan - buscar a alguien\n!confirmar 1025 - confirmar pago en revisión\n!ayuda - ver esto` });
       return true;
     }
     if(t.startsWith('!agregar')) {
@@ -250,13 +269,33 @@ async function start() {
       return true;
     }
     if(t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar')) {
-      const busqueda = texto.replace(/!eliminar|!borrar|!cancelar/i, '').trim();
-      const item = buscarItem(busqueda);
-      if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}". Escribe !lista para ver nombres y códigos.` }); return true; }
-      lista = lista.filter(x => x !== item);
-      delete estados[item.pagadorJid];
-      await sock.sendMessage(jidRespuesta, { text: `🗑️ Eliminado: ${item.nombres.join(', ')} (código ${item.codigo})` });
-      await mandarListaAlGrupo(sock);
+      const busquedaFull = texto.replace(/!eliminar|!borrar|!cancelar/i, '').trim();
+      // Soporta varios: !eliminar Matias, Maria  o  !eliminar 1025
+      const partes = busquedaFull.split(',').map(s => s.trim()).filter(Boolean);
+      let eliminados = [];
+      let noEncontrados = [];
+      for(const parte of partes) {
+        const item = buscarItem(parte);
+        if(!item) { noEncontrados.push(parte); continue; }
+        // Si el item tiene varios nombres y solo pides uno, quitar solo ese nombre
+        if(item.nombres.length > 1 && isNaN(parte)) {
+          const nombreABorrar = item.nombres.find(n => n.toLowerCase().includes(parte.toLowerCase()));
+          if(nombreABorrar) {
+            item.nombres = item.nombres.filter(n => n !== nombreABorrar);
+            item.cantidad = item.nombres.length;
+            item.total = item.cantidad * PRECIO_POR_PERSONA;
+            eliminados.push(nombreABorrar);
+            if(item.nombres.length === 0) lista = lista.filter(x => x !== item);
+            continue;
+          }
+        }
+        lista = lista.filter(x => x !== item);
+        delete estados[item.pagadorJid];
+        eliminados.push(item.nombres.join(', '));
+      }
+      if(eliminados.length === 0) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busquedaFull}". Escribe !lista para ver nombres y códigos.` }); return true; }
+      await sock.sendMessage(jidRespuesta, { text: `🗑️ Eliminado: ${eliminados.join(', ')}` });
+      try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `🗑️ ${eliminados.join(', ')} fue eliminado/a de la lista.` }); } catch(e) {}
       return true;
     }
     if(t.startsWith('!pendiente')) {
@@ -265,7 +304,7 @@ async function start() {
       if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}".` }); return true; }
       item.estado = 'EFECTIVO_PENDIENTE';
       await sock.sendMessage(jidRespuesta, { text: `⏳ ${item.nombres.join(', ')} ahora está como Pendiente 💵` });
-      await mandarListaAlGrupo(sock);
+      try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${item.nombres.join(', ')} ahora está como Pendiente 💵` }); } catch(e) {}
       return true;
     }
     if(t.startsWith('!pagado')) {
@@ -306,6 +345,11 @@ async function start() {
       const esGrupo = jid.endsWith('@g.us');
       const nombre = m.pushName || 'Usuario';
       const quienEs = esGrupo ? (m.key.participant || m.key.participantAlt) : jid;
+      const quienEsAlt = esGrupo ? (m.key.participantAlt || m.key.participant) : (m.key.remoteJidAlt || jid);
+      // Si el admin escribe desde su LID, aprender que ese LID es su telefono
+      if(quienEsAlt && quienEsAlt.includes('@s.whatsapp.net') && quienEs && quienEs.includes('@lid')) {
+        mapaLidAdmin[quienEs] = quienEsAlt;
+      }
       if(m.message.imageMessage && !esGrupo) {
         const estado = buscarEstado(jid);
         if(estado && estado.paso === 'ESPERANDO_COMPROBANTE') {
@@ -332,7 +376,7 @@ async function start() {
                 for await (const ch of stream2) { buf2 = Buffer.concat([buf2, ch]); }
                 await sock.sendMessage(NUMERO_TESORERO, { image: buf2, caption: `Comprobante de ${estado.nombrePagador} - ${estado.total} Bs - código ${estado.codigo}` });
               } catch(e) {}
-              if(ID_GRUPO_IGLESIA) { await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${estado.nombrePagador} mandó comprobante de ${estado.total} Bs, código ${estado.codigo}, pero el BOT no pudo leerlo bien. Luis lo va a revisar personalmente.` }); }
+              try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${estado.nombrePagador} mandó comprobante de ${estado.total} Bs, código ${estado.codigo}, esperando revisión de Luis.` }); } catch(e) {}
             }
           } catch(e) { await sock.sendMessage(jid, { text: `No pude leer la foto, mandala otra vez más clara porfa.` }); }
           return;
@@ -343,10 +387,10 @@ async function start() {
       let t = texto.toLowerCase().trim();
       if(esGrupo && t === '!id') { await sock.sendMessage(jid, { text: `ID de este grupo:\n${jid}` }); return; }
       if(esComandoAdmin(t)) {
-        if(esGrupo) { await manejarComandoAdmin(sock, jid, quienEs, texto, true); return; }
+        if(esGrupo) { await manejarComandoAdmin(sock, jid, quienEs, quienEsAlt, texto, true); return; }
         else {
           if(t === '!lista') { await sock.sendMessage(jid, { text: textoLista() }); return; }
-          const fueAdmin = await manejarComandoAdmin(sock, jid, jid, texto, false);
+          const fueAdmin = await manejarComandoAdmin(sock, jid, jid, quienEsAlt, texto, false);
           if(fueAdmin) return;
         }
       }
