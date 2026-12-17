@@ -24,8 +24,20 @@ function esAdminSimple(jid) {
 }
 function normalizarJid(jid) { if(!jid) return ''; return jid.split('@')[0].split(':')[0]; }
 function normalizarNombre(n) { return (n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, ' '); }
-// ===== BIBLIA CRISTIANA EVANGELICA - REINA VALERA 1960 - 66 LIBROS =====
-// NO CATOLICA: No incluye Tobias, Judit, Sabiduria, Eclesiastico, Baruc, Macabeos
+// ===== GENERO INICIAL - CORRIGE CON !genero SI ME EQUIVOQUE =====
+const GENERO_INICIAL = {
+  'ruth': 'F', 'oliver': 'M', 'cesia': 'F', 'juanjooo': 'M', 'jhon david': 'M', 'aaron': 'M',
+  'madelen': 'F', 'jhon jesus': 'M', 'franco': 'M', 'danna lucia': 'F', 'sarita': 'F', 'naho': 'M',
+  'gabo': 'M', 'bebi': 'F', 'juan matias': 'M', 'elda': 'F', 'josue': 'M', 'jhon jairo': 'M',
+  'yuren matinez': 'M', 'genesis': 'F', 'mathias': 'M', 'yoseph': 'M', 'antony': 'M',
+  'matias ara.': 'M', 'leonel': 'M', 'valera': 'F', 'danna nicol': 'F', 'yuliana torre': 'F',
+  'gabriela tapia': 'F', 'fernanda': 'F', 'mayte arcani': 'F'
+};
+function generoDe(nombre) {
+  const n = normalizarNombre(nombre);
+  return GENERO_INICIAL[n] || '';
+}
+// ===== BIBLIA RVR1960 EVANGELICA 66 LIBROS =====
 const LIBROS_EVANGELICOS = {
   'genesis': 1, 'exodo': 2, 'levitico': 3, 'numeros': 4, 'deuteronomio': 5,
   'josue': 6, 'jueces': 7, 'rut': 8, '1 samuel': 9, '2 samuel': 10,
@@ -41,7 +53,6 @@ const LIBROS_EVANGELICOS = {
   '2 timoteo': 55, 'tito': 56, 'filemon': 57, 'hebreos': 58, 'santiago': 59,
   '1 pedro': 60, '2 pedro': 61, '1 juan': 62, '2 juan': 63, '3 juan': 64,
   'judas': 65, 'apocalipsis': 66,
-  // Alias comunes
   'salmo': 19, 'gen': 1, 'ex': 2, 'lev': 3, 'num': 4, 'deut': 5,
   '1 sam': 9, '2 sam': 10, '1 rey': 11, '2 rey': 12, '1 cro': 13, '2 cro': 14,
   'neh': 16, 'est': 17, 'prov': 20, 'ecl': 21, 'cant': 22, 'isa': 23,
@@ -124,12 +135,10 @@ function formatearVersiculo(ref, data) {
 function esLibroCatolico(libroNorm) {
   return LIBROS_CATOLICOS_NO_INCLUIDOS.some(c => libroNorm.includes(c));
 }
-// Buscar TODA la Biblia RVR1960 via Bolls.life - solo RVR60, 66 libros
 async function buscarVersiculoOnline(libroNorm, cap, vers) {
   try {
     const libroNum = LIBROS_EVANGELICOS[libroNorm];
     if(!libroNum) return null;
-    // Bolls.life RVR60 = Reina Valera 1960
     const res = await fetch(`https://bolls.life/get-text/RVR60/${libroNum}/${cap}/${vers}/`);
     const data = await res.json();
     if(data && data[0] && data[0].text) {
@@ -137,7 +146,6 @@ async function buscarVersiculoOnline(libroNorm, cap, vers) {
       return { texto: textoLimpio, msg: 'Dios te habla hoy a través de su Palabra. Guárdala en tu corazón.' };
     }
   } catch(e) {}
-  // Respaldo: bible-api con rvr
   try {
     const res2 = await fetch('https://bible-api.com/' + encodeURIComponent(`${libroNorm} ${cap}:${vers}`) + '?translation=rvr');
     const d2 = await res2.json();
@@ -150,9 +158,7 @@ function detectarVersiculo(t) {
   if(!m) return null;
   let libro = m[1].trim().toLowerCase();
   const libroNorm = libro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
-  // Si es libro catolico, avisar
   if(esLibroCatolico(libroNorm)) return { esCatolico: true, libro: libro, ref: libro + ' ' + m[2] + ':' + m[3] };
-  // Normalizar alias
   const mapa = { 'salmo': 'salmos', 'cantares': 'cantares' };
   let libroBuscar = mapa[libroNorm] || libroNorm;
   for(const k of Object.keys(BIBLIA)) {
@@ -190,7 +196,7 @@ const CODIGO_GRUPO = 'HPGP7cVFbgfLEmBV2LnBLC';
 let ID_GRUPO_IGLESIA = '';
 let cacheGrupoMetadata = null;
 const NOMBRES_YA_PAGARON = ['Ruth','Oliver','Cesia','Juanjooo','Jhon David','Aarón','Madelen','Jhon Jesus','Franco','Danna Lucia','Sarita','Naho','Gabo','Bebi','Juan Matias','Elda','Josue','Jhon Jairo','Yuren Matinez','Genesis','Mathias','Yoseph','Antony','Matías Ara.','Leonel','Valera','Danna Nicol','Yuliana Torre','Gabriela Tapia','Fernanda','Mayte Arcani'];
-let lista = NOMBRES_YA_PAGARON.map((n, i) => ({ nombres: [n], pagadorJid: '', pagadorNombre: n, cantidad: 1, total: 10, metodo: 'YAPE', estado: 'PAGADO', codigo: i + 1 }));
+let lista = NOMBRES_YA_PAGARON.map((n, i) => ({ nombres: [n], generos: [generoDe(n)], pagadorJid: '', pagadorNombre: n, cantidad: 1, total: 10, metodo: 'YAPE', estado: 'PAGADO', codigo: i + 1 }));
 let estados = {};
 let codigoCounter = 1028;
 let intentosCodigo = 0;
@@ -270,14 +276,19 @@ function esCambiar(t) {
   return t === 'cambiar' || t === 'cambiar cantidad' || t.includes('cambiar cantidad') || t.includes('modificar') || t === 'cambiar numero' || t === 'cambiar número' || t.includes('me equivoque') || t.includes('me equivoqué');
 }
 function esComandoAdmin(t) {
-  return t.startsWith('!agregar') || t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar') || t.startsWith('!pendiente') || t.startsWith('!pagado') || t.startsWith('!buscar') || t.startsWith('!confirmar') || t === '!ayuda' || t === '!comandos' || t === '!lista' || t === '!miid';
+  return t.startsWith('!agregar') || t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar') || t.startsWith('!pendiente') || t.startsWith('!pagado') || t.startsWith('!buscar') || t.startsWith('!confirmar') || t.startsWith('!genero') || t.startsWith('!lista') || t === '!ayuda' || t === '!comandos' || t === '!miid';
 }
-function textoLista() {
-  if(lista.length === 0) return `${mensajeCuentaRegresiva()}\n\n📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
-  let txt = `${mensajeCuentaRegresiva()}\n\n📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA\n\n`;
+// NUEVO: Lista con filtro por genero
+function textoLista(filtroGenero) {
+  let titulo = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA`;
+  if(filtroGenero === 'M') titulo = `👦 LISTA HOMBRES - ${NOMBRE_EVENTO.toUpperCase()}`;
+  if(filtroGenero === 'F') titulo = `👧 LISTA MUJERES - ${NOMBRE_EVENTO.toUpperCase()}`;
+  if(lista.length === 0) return `${mensajeCuentaRegresiva()}\n\n${titulo}\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
+  let txt = `${mensajeCuentaRegresiva()}\n\n${titulo}\n\n`;
   let totalRecaudado = 0;
   let totalPendiente = 0;
   let contador = 0;
+  let contH = 0; let contM = 0;
   lista.forEach((item) => {
     let emoji = '⏳';
     if(item.estado === 'PAGADO') emoji = '✅';
@@ -285,11 +296,34 @@ function textoLista() {
     if(item.estado === 'PAGANDO') emoji = '⏳';
     let estadoTxt = item.estado === 'PAGADO' ? 'Pagado' : item.estado === 'PAGANDO' ? 'Pagando...' : 'En efectivo, esperando';
     if(item.estado === 'PAGADO') estadoTxt = item.metodo === 'EFECTIVO' ? 'Pagado en efectivo' : 'Pagado';
-    item.nombres.forEach(n => { contador++; txt += `${emoji} ${contador}. ${n} - ${estadoTxt} [${item.codigo}]\n`; });
-    if(item.estado === 'PAGADO') totalRecaudado += item.total;
-    else totalPendiente += item.total;
+    item.nombres.forEach((n, idx) => {
+      const g = (item.generos && item.generos[idx]) || generoDe(n) || '';
+      if(filtroGenero && g !== filtroGenero) return;
+      contador++;
+      if(g === 'M') contH++;
+      if(g === 'F') contM++;
+      const iconoG = g === 'M' ? '👦' : g === 'F' ? '👧' : '';
+      txt += `${emoji} ${contador}. ${n} ${iconoG} - ${estadoTxt} [${item.codigo}]\n`;
+    });
+    if(!filtroGenero) {
+      if(item.estado === 'PAGADO') totalRecaudado += item.total;
+      else totalPendiente += item.total;
+    } else {
+      // Si hay filtro, solo sumar los que coinciden
+      const cantFiltrada = item.nombres.filter((n, idx) => ((item.generos && item.generos[idx]) || generoDe(n)) === filtroGenero).length;
+      if(cantFiltrada > 0) {
+        if(item.estado === 'PAGADO') totalRecaudado += cantFiltrada * PRECIO_POR_PERSONA;
+        else totalPendiente += cantFiltrada * PRECIO_POR_PERSONA;
+      }
+    }
   });
+  if(contador === 0) txt += `No hay nadie en esta lista todavía.\n`;
   txt += `\nTotal recaudado: ${totalRecaudado} Bs\nTotal pendiente: ${totalPendiente} Bs\nTotal personas: ${contador}`;
+  if(!filtroGenero) {
+    let totalH = 0; let totalF = 0;
+    lista.forEach(item => { item.nombres.forEach((n, idx) => { const g = (item.generos && item.generos[idx]) || generoDe(n); if(g === 'M') totalH++; if(g === 'F') totalF++; }); });
+    txt += `\n👦 Hombres: ${totalH} | 👧 Mujeres: ${totalF}`;
+  }
   return txt;
 }
 async function mandarListaAlGrupo(sock) {
@@ -412,7 +446,7 @@ async function start() {
   async function procesarPago(sock, jid, estado, metodo) {
     const total = estado.cantidad * PRECIO_POR_PERSONA;
     const codigo = codigoCounter++;
-    const item = { nombres: estado.nombres, pagadorJid: jid, pagadorNombre: estado.nombrePagador, cantidad: estado.cantidad, total: total, metodo: metodo, estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE', codigo: codigo };
+    const item = { nombres: estado.nombres, generos: estado.generos || estado.nombres.map(n => generoDe(n)), pagadorJid: jid, pagadorNombre: estado.nombrePagador, cantidad: estado.cantidad, total: total, metodo: metodo, estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE', codigo: codigo };
     lista.push(item);
     if(metodo === 'QR') {
       try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `Aquí está el QR de Yape para pagar ${total} Bs (${estado.cantidad} personas x ${PRECIO_POR_PERSONA} Bs)\n\nA nombre de: ${NOMBRE_CUENTA}\nCuenta: ${CUENTA_DESTINO}\nNombres: ${estado.nombres.join(', ')}\nCódigo: ${codigo}\n\n1. Escanea este QR y paga ${total} Bs\n2. Saca captura de tu comprobante\n3. Manda aquí la foto del comprobante 📸\n\nYo lo leo y te confirmo solo ✅\n\nSi te equivocaste, escribe *cancelar* y te doy opciones.` }); }
@@ -446,6 +480,7 @@ async function start() {
           return true;
         }
         const quitado = estado.item.nombres.pop();
+        if(estado.item.generos) estado.item.generos.pop();
         estado.item.cantidad = estado.item.nombres.length;
         estado.item.total = estado.item.cantidad * PRECIO_POR_PERSONA;
         estado.total = estado.item.total;
@@ -471,7 +506,7 @@ async function start() {
       await sock.sendMessage(jid, { text: textoMenuPendiente(estado) });
       return true;
     }
-    if(estado.paso === 'CANTIDAD' || estado.paso === 'NOMBRES' || estado.paso === 'METODO') {
+    if(estado.paso === 'CANTIDAD' || estado.paso === 'NOMBRES' || estado.paso === 'METODO' || estado.paso === 'GENERO') {
       if(esCancelar(t) || t === 'cancelar todo') {
         delete estados[jid];
         await sock.sendMessage(jid, { text: `✅ Cancelado. No quedaste anotado.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* 🙏` });
@@ -523,15 +558,50 @@ async function start() {
       await sock.sendMessage(jidRespuesta, { text: `⛔ Solo los administradores pueden usar este comando.\nEscribe !miid y pásale tu ID a Luis.` });
       return true;
     }
+    // LISTA CON GENERO
     if(t === '!lista') { await sock.sendMessage(jidRespuesta, { text: textoLista() }); return true; }
+    if(t === '!lista hombres' || t === '!lista hombre' || t === '!lista chicos') { await sock.sendMessage(jidRespuesta, { text: textoLista('M') }); return true; }
+    if(t === '!lista mujeres' || t === '!lista mujer' || t === '!lista chicas') { await sock.sendMessage(jidRespuesta, { text: textoLista('F') }); return true; }
     if(t === '!ayuda' || t === '!comandos') {
-      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN (solo admins):\n\n!lista - ver lista\n!agregar Maria, Juan - agregar en efectivo pagado\n!eliminar Ruth - borrar a alguien\n!eliminar Matias, Maria - borrar varios\n!cancelar 1025 - cancelar por código\n!pendiente Ruth - pasar a pendiente\n!pagado Ruth - pasar a pagado\n!buscar Juan - buscar a alguien\n!confirmar 1025 - confirmar pago en revisión\n!miid - ver tu ID para ser admin\n!ayuda - ver esto` });
+      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN:\n\n!lista - ver todos\n!lista hombres - solo hombres 👦\n!lista mujeres - solo mujeres 👧\n!genero Ruth F - corregir género\n!genero Oliver M - corregir género\n!agregar Maria, Juan - agregar pagado\n!agregar Maria F, Juan M - agregar con género\n!eliminar Ruth - borrar\n!pendiente Ruth - pasar a pendiente 💵\n!pagado Ruth - pasar a pagado ✅\n!buscar Juan - buscar\n!confirmar 1025 - confirmar\n!miid - ver tu ID` });
+      return true;
+    }
+    // GENERO
+    if(t.startsWith('!genero')) {
+      const resto = texto.replace(/!genero/i, '').trim();
+      const partes = resto.split(' ');
+      const gen = partes[partes.length - 1].toUpperCase();
+      const nombreBusqueda = partes.slice(0, -1).join(' ').trim();
+      if(!nombreBusqueda || (gen !== 'M' && gen !== 'F' && gen !== 'H')) {
+        await sock.sendMessage(jidRespuesta, { text: `Escribe así:\n!genero Ruth F\n!genero Oliver M` });
+        return true;
+      }
+      const genFinal = gen === 'H' ? 'M' : gen;
+      const item = buscarItem(nombreBusqueda);
+      if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${nombreBusqueda}".` }); return true; }
+      const idx = item.nombres.findIndex(n => n.toLowerCase().includes(nombreBusqueda.toLowerCase()));
+      if(idx >= 0) {
+        if(!item.generos) item.generos = item.nombres.map(n => generoDe(n));
+        item.generos[idx] = genFinal;
+        GENERO_INICIAL[normalizarNombre(item.nombres[idx])] = genFinal;
+        await sock.sendMessage(jidRespuesta, { text: `✅ ${item.nombres[idx]} ahora es ${genFinal === 'M' ? 'Hombre 👦' : 'Mujer 👧'}` });
+        return true;
+      }
+      await sock.sendMessage(jidRespuesta, { text: `No encontré a "${nombreBusqueda}".` });
       return true;
     }
     if(t.startsWith('!agregar')) {
       const nombresTexto = texto.replace(/!agregar/i, '').trim().replace(/ forzar$/i, '');
-      const nombres = nombresTexto.split(',').map(s => s.trim()).filter(Boolean);
-      if(nombres.length === 0) { await sock.sendMessage(jidRespuesta, { text: `Escribe así:\n!agregar Maria Perez\nO así:\n!agregar Juan, Pedro, Ana` }); return true; }
+      // Soporte: Maria F, Juan M
+      const partes = nombresTexto.split(',').map(s => s.trim()).filter(Boolean);
+      const nombres = [];
+      const generos = [];
+      partes.forEach(p => {
+        const m = p.match(/^(.+?)\s+([MFH])$/i);
+        if(m) { nombres.push(m[1].trim()); generos.push(m[2].toUpperCase() === 'H' ? 'M' : m[2].toUpperCase()); }
+        else { nombres.push(p); generos.push(generoDe(p) || ''); }
+      });
+      if(nombres.length === 0) { await sock.sendMessage(jidRespuesta, { text: `Escribe así:\n!agregar Maria Perez\nO así:\n!agregar Juan M, Maria F` }); return true; }
       const dups = buscarDuplicados(nombres);
       if(dups.length > 0 && !t.includes('forzar')) {
         let msg = `⚠️ Ojo, estos nombres ya están en la lista:\n\n`;
@@ -541,7 +611,7 @@ async function start() {
         return true;
       }
       const codigo = codigoCounter++;
-      const item = { nombres: nombres, pagadorJid: quienEs, pagadorNombre: 'Admin', cantidad: nombres.length, total: nombres.length * PRECIO_POR_PERSONA, metodo: 'EFECTIVO', estado: 'PAGADO', codigo: codigo };
+      const item = { nombres: nombres, generos: generos, pagadorJid: quienEs, pagadorNombre: 'Admin', cantidad: nombres.length, total: nombres.length * PRECIO_POR_PERSONA, metodo: 'EFECTIVO', estado: 'PAGADO', codigo: codigo };
       lista.push(item);
       await sock.sendMessage(jidRespuesta, { text: `✅ Agregado como Pagado en efectivo 💵\n\n${nombres.join(', ')}\nTotal: ${item.total} Bs\nCódigo: ${codigo}` });
       await mandarListaAlGrupo(sock);
@@ -555,9 +625,11 @@ async function start() {
         const item = buscarItem(parte);
         if(!item) continue;
         if(item.nombres.length > 1 && isNaN(parte)) {
-          const nombreABorrar = item.nombres.find(n => n.toLowerCase().includes(parte.toLowerCase()));
-          if(nombreABorrar) {
-            item.nombres = item.nombres.filter(n => n !== nombreABorrar);
+          const idx = item.nombres.findIndex(n => n.toLowerCase().includes(parte.toLowerCase()));
+          if(idx >= 0) {
+            const nombreABorrar = item.nombres[idx];
+            item.nombres.splice(idx, 1);
+            if(item.generos) item.generos.splice(idx, 1);
             item.cantidad = item.nombres.length;
             item.total = item.cantidad * PRECIO_POR_PERSONA;
             eliminados.push(nombreABorrar);
@@ -577,18 +649,20 @@ async function start() {
     if(t.startsWith('!pendiente')) {
       const busqueda = texto.replace(/!pendiente/i, '').trim();
       const item = buscarItem(busqueda);
-      if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}".` }); return true; }
+      if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}". Escribe !lista para ver códigos.` }); return true; }
+      const estadoAntes = item.estado;
       item.estado = 'EFECTIVO_PENDIENTE';
-      await sock.sendMessage(jidRespuesta, { text: `⏳ ${item.nombres.join(', ')} ahora está como Pendiente 💵` });
-      try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${item.nombres.join(', ')} ahora está como Pendiente 💵` }); } catch(e) {}
+      await sock.sendMessage(jidRespuesta, { text: `⏳ ${item.nombres.join(', ')} [${item.codigo}] cambió de ${estadoAntes} a Pendiente 💵\nAhora aparece como En efectivo, esperando.` });
+      await mandarListaAlGrupo(sock);
       return true;
     }
     if(t.startsWith('!pagado')) {
       const busqueda = texto.replace(/!pagado/i, '').trim();
       const item = buscarItem(busqueda);
       if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}".` }); return true; }
+      const estadoAntes = item.estado;
       item.estado = 'PAGADO';
-      await sock.sendMessage(jidRespuesta, { text: `✅ ${item.nombres.join(', ')} ahora está como Pagado` });
+      await sock.sendMessage(jidRespuesta, { text: `✅ ${item.nombres.join(', ')} [${item.codigo}] cambió de ${estadoAntes} a Pagado` });
       await mandarListaAlGrupo(sock);
       return true;
     }
@@ -596,7 +670,7 @@ async function start() {
       const busqueda = texto.replace(/!buscar/i, '').trim();
       const item = buscarItem(busqueda);
       if(!item) { await sock.sendMessage(jidRespuesta, { text: `No encontré a "${busqueda}".` }); return true; }
-      await sock.sendMessage(jidRespuesta, { text: `Encontrado:\n${item.nombres.join(', ')}\nCódigo: ${item.codigo}\nEstado: ${item.estado}\nTotal: ${item.total} Bs\nMétodo: ${item.metodo}` });
+      await sock.sendMessage(jidRespuesta, { text: `Encontrado:\n${item.nombres.join(', ')}\nGénero: ${(item.generos || []).join(', ')}\nCódigo: ${item.codigo}\nEstado: ${item.estado}\nTotal: ${item.total} Bs\nMétodo: ${item.metodo}` });
       return true;
     }
     if(t.startsWith('!confirmar')) {
@@ -624,7 +698,6 @@ async function start() {
         await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(detectado.ref, BIBLIA[detectado.key]) });
         return true;
       }
-      // TODA LA BIBLIA RVR1960 via Bolls RVR60
       const online = await buscarVersiculoOnline(detectado.libroNorm, detectado.cap, detectado.vers);
       if(online) {
         await sock.sendMessage(jidRespuesta, { text: formatearVersiculo(detectado.ref, online) });
@@ -722,7 +795,11 @@ async function start() {
       if(esComandoAdmin(t)) {
         if(esGrupo) { await manejarComandoAdmin(sock, jid, quienEs, quienEsAlt, texto, true, jid); return; }
         else {
-          if(t === '!lista') { await sock.sendMessage(jid, { text: textoLista() }); return; }
+          if(t.startsWith('!lista')) {
+            if(t === '!lista hombres' || t === '!lista hombre') { await sock.sendMessage(jid, { text: textoLista('M') }); return; }
+            if(t === '!lista mujeres' || t === '!lista mujer') { await sock.sendMessage(jid, { text: textoLista('F') }); return; }
+            if(t === '!lista') { await sock.sendMessage(jid, { text: textoLista() }); return; }
+          }
           const fueAdmin = await manejarComandoAdmin(sock, jid, jid, quienEsAlt, texto, false, null);
           if(fueAdmin) return;
         }
@@ -804,8 +881,24 @@ async function start() {
           return;
         }
         estado.nombres = nombres;
+        estado.paso = 'GENERO';
+        estado.generoIndex = 0;
+        estado.generos = [];
+        await sock.sendMessage(jid, { text: `Listo, anoté: ${nombres.join(', ')}\n\nAhora dime el género de *${nombres[0]}*\nEscribe:\n*1* para Hombre 👦\n*2* para Mujer 👧` });
+        return;
+      }
+      if(estado.paso === 'GENERO') {
+        const idx = estado.generoIndex || 0;
+        if(t === '1' || t === 'hombre' || t === 'm' || t === 'masculino') estado.generos[idx] = 'M';
+        else if(t === '2' || t === 'mujer' || t === 'f' || t === 'femenino') estado.generos[idx] = 'F';
+        else { await sock.sendMessage(jid, { text: `Escribe *1* para Hombre 👦 o *2* para Mujer 👧 de ${estado.nombres[idx]}` }); return; }
+        estado.generoIndex = idx + 1;
+        if(estado.generoIndex < estado.nombres.length) {
+          await sock.sendMessage(jid, { text: `Listo, ${estado.nombres[idx]} es ${estado.generos[idx] === 'M' ? 'Hombre 👦' : 'Mujer 👧'}\n\nAhora dime el género de *${estado.nombres[estado.generoIndex]}*\nEscribe *1* para Hombre 👦 o *2* para Mujer 👧` });
+          return;
+        }
         estado.paso = 'METODO';
-        await sock.sendMessage(jid, { text: `Listo, anoté: ${nombres.join(', ')}\n\n¿Como vas a pagar?\nEscribe:\n*1* para Yape 📱 a ${NOMBRE_CUENTA}\n*2* para En efectivo 💵\n\nSi te equivocaste, escribe *cancelar*` });
+        await sock.sendMessage(jid, { text: `Listo, anoté: ${estado.nombres.join(', ')}\n\n¿Como vas a pagar?\nEscribe:\n*1* para Yape 📱 a ${NOMBRE_CUENTA}\n*2* para En efectivo 💵\n\nSi te equivocaste, escribe *cancelar*` });
         return;
       }
       if(estado.paso === 'METODO') {
