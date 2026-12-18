@@ -24,19 +24,15 @@ function esAdminSimple(jid) {
 }
 function normalizarJid(jid) { if(!jid) return ''; return jid.split('@')[0].split(':')[0]; }
 function normalizarNombre(n) { return (n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, '').trim().replace(/\s+/g, ' '); }
-// ===== GENERO INICIAL - CORRIGE CON !genero SI ME EQUIVOQUE =====
 const GENERO_INICIAL = {
   'ruth': 'F', 'oliver': 'M', 'cesia': 'F', 'juanjooo': 'M', 'jhon david': 'M', 'aaron': 'M',
-  'madelen': 'F', 'jhon jesus': 'M', 'franco': 'M', 'danna lucia': 'F', 'sarita': 'F', 'naho': 'M',
+  'madelen': 'F', 'jhon jesus': 'M', 'franco': 'M', 'danna lucia': 'F', 'sarita': 'F', 'naho': 'F',
   'gabo': 'M', 'bebi': 'F', 'juan matias': 'M', 'elda': 'F', 'josue': 'M', 'jhon jairo': 'M',
   'yuren matinez': 'M', 'genesis': 'F', 'mathias': 'M', 'yoseph': 'M', 'antony': 'M',
   'matias ara.': 'M', 'leonel': 'M', 'valera': 'F', 'danna nicol': 'F', 'yuliana torre': 'F',
-  'gabriela tapia': 'F', 'fernanda': 'F', 'mayte arcani': 'F'
+  'gabriela tapia': 'F', 'fernanda': 'F', 'mayte arcani': 'F', 'evelin': 'F', 'yanet': 'F', 'nicol': 'F'
 };
-function generoDe(nombre) {
-  const n = normalizarNombre(nombre);
-  return GENERO_INICIAL[n] || '';
-}
+function generoDe(nombre) { const n = normalizarNombre(nombre); return GENERO_INICIAL[n] || ''; }
 // ===== BIBLIA RVR1960 EVANGELICA 66 LIBROS =====
 const LIBROS_EVANGELICOS = {
   'genesis': 1, 'exodo': 2, 'levitico': 3, 'numeros': 4, 'deuteronomio': 5,
@@ -115,6 +111,8 @@ const BIBLIA = {
   'juan 1:1': { texto: 'En el principio era el Verbo, y el Verbo era con Dios, y el Verbo era Dios.', msg: 'Jesús existe desde el principio. Él es Dios.' },
   'genesis 1:1': { texto: 'En el principio creó Dios los cielos y la tierra.', msg: 'Todo empezó con Dios. Y tu historia también está en sus manos.' },
   'exodo 20:12': { texto: 'Honra a tu padre y a tu madre, para que tus días se alarguen en la tierra que Jehová tu Dios te da.', msg: 'Honrar a tus padres trae bendición a tu vida.' },
+  '2 corintios 9:7': { texto: 'Cada uno dé como propuso en su corazón: no con tristeza, ni por necesidad, porque Dios ama al dador alegre.', msg: 'Dios ama al que da con alegría, no por obligación. Gracias por tu corazón generoso.' },
+  'lucas 6:38': { texto: 'Dad, y se os dará; medida buena, apretada, remecida y rebosando darán en vuestro regazo; porque con la misma medida con que medís, os volverán a medir.', msg: 'Cuando das con amor, Dios te devuelve mucho más.' },
 };
 const VERSICULOS_POR_TEMA = {
   ansiedad: ['filipenses 4:6','1 pedro 5:7','mateo 11:28','salmos 46:1'],
@@ -132,9 +130,19 @@ const VERSICULOS_POR_TEMA = {
 function formatearVersiculo(ref, data) {
   return `📖 ${ref} - Reina Valera 1960\nIglesia Cristiana Evangélica\n\n"${data.texto}"\n\n🤍 ${data.msg}`;
 }
-function esLibroCatolico(libroNorm) {
-  return LIBROS_CATOLICOS_NO_INCLUIDOS.some(c => libroNorm.includes(c));
+// VERSICULO DIARIO 6 AM - SIN REPETIR
+let versiculosUsadosDiario = new Set();
+let ultimaFechaVersiculoDiario = '';
+function elegirVersiculoDiario() {
+  const keys = Object.keys(BIBLIA);
+  let disponibles = keys.filter(k => !versiculosUsadosDiario.has(k));
+  if(disponibles.length === 0) { versiculosUsadosDiario.clear(); disponibles = keys; }
+  const key = disponibles[Math.floor(Math.random() * disponibles.length)];
+  versiculosUsadosDiario.add(key);
+  const ref = key.charAt(0).toUpperCase() + key.slice(1);
+  return { ref, data: BIBLIA[key] };
 }
+function esLibroCatolico(libroNorm) { return LIBROS_CATOLICOS_NO_INCLUIDOS.some(c => libroNorm.includes(c)); }
 async function buscarVersiculoOnline(libroNorm, cap, vers) {
   try {
     const libroNum = LIBROS_EVANGELICOS[libroNorm];
@@ -192,13 +200,32 @@ function buscarDuplicados(nombresNuevos) {
   });
   return duplicados;
 }
+function esIntencionDonar(t) {
+  return t.includes('quiero donar') || t.includes('quero donar') || t.includes('quiero hacer una donacion') || t.includes('quiero hacer una donación') || t.includes('quiero donación') || t.includes('quiero donacion') || t === 'donar' || t === 'donacion' || t === 'donación' || t.includes('hacer una donacion') || t.includes('hacer una donación') || t.includes('como donar') || t.includes('cómo donar');
+}
 const CODIGO_GRUPO = 'HPGP7cVFbgfLEmBV2LnBLC';
 let ID_GRUPO_IGLESIA = '';
 let cacheGrupoMetadata = null;
-const NOMBRES_YA_PAGARON = ['Ruth','Oliver','Cesia','Juanjooo','Jhon David','Aarón','Madelen','Jhon Jesus','Franco','Danna Lucia','Sarita','Naho','Gabo','Bebi','Juan Matias','Elda','Josue','Jhon Jairo','Yuren Matinez','Genesis','Mathias','Yoseph','Antony','Matías Ara.','Leonel','Valera','Danna Nicol','Yuliana Torre','Gabriela Tapia','Fernanda','Mayte Arcani'];
-let lista = NOMBRES_YA_PAGARON.map((n, i) => ({ nombres: [n], generos: [generoDe(n)], pagadorJid: '', pagadorNombre: n, cantidad: 1, total: 10, metodo: 'YAPE', estado: 'PAGADO', codigo: i + 1 }));
+// ===== LISTA ACTUALIZADA 17 DIC NOCHE - 34 PERSONAS =====
+// 1-28 pagados, 29 Gabriela pendiente, 30-31 pagados, 1028 = Evelin+Yanet+Nicol
+let lista = [];
+function crearItem(nombres, generos, estado, codigo, metodo) {
+  return { nombres: nombres, generos: generos, pagadorJid: '', pagadorNombre: nombres[0], cantidad: nombres.length, total: nombres.length * PRECIO_POR_PERSONA, metodo: metodo || 'YAPE', estado: estado, codigo: codigo };
+}
+(function initLista() {
+  const datos = [
+    ['Ruth','F','PAGADO',1],['Oliver','M','PAGADO',2],['Cesia','F','PAGADO',3],['Juanjooo','M','PAGADO',4],['Jhon David','M','PAGADO',5],['Aarón','M','PAGADO',6],['Madelen','F','PAGADO',7],['Jhon Jesus','M','PAGADO',8],['Franco','M','PAGADO',9],['Danna Lucia','F','PAGADO',10],['Sarita','F','PAGADO',11],['Naho','F','PAGADO',12],['Gabo','M','PAGADO',13],['Bebi','F','PAGADO',14],['Juan Matias','M','PAGADO',15],['Elda','F','PAGADO',16],['Josue','M','PAGADO',17],['Jhon Jairo','M','PAGADO',18],['Yuren Matinez','M','PAGADO',19],['Genesis','F','PAGADO',20],['Mathias','M','PAGADO',21],['Yoseph','M','PAGADO',22],['Antony','M','PAGADO',23],['Matías Ara.','M','PAGADO',24],['Leonel','M','PAGADO',25],['Valera','F','PAGADO',26],['Danna Nicol','F','PAGADO',27],['Yuliana Torre','F','PAGADO',28],['Gabriela Tapia','F','EFECTIVO_PENDIENTE',29],['Fernanda','F','PAGADO',30],['Mayte Arcani','F','PAGADO',31]
+  ];
+  datos.forEach(d => lista.push(crearItem([d[0]], [d[1]], d[2], d[3], d[2] === 'EFECTIVO_PENDIENTE' ? 'EFECTIVO' : 'YAPE')));
+  lista.push(crearItem(['Evelin','Yanet','Nicol'], ['F','F','F'], 'PAGADO', 1028, 'YAPE'));
+})();
+// ===== DONACIONES - SEPARADO DE INSCRIPCIONES =====
+let listaDonaciones = [
+  { nombre: 'Donante anónimo', genero: '', monto: 10, metodo: 'YAPE', estado: 'PAGADO', codigo: 2001 }
+];
+let codigoDonacionCounter = 2002;
 let estados = {};
-let codigoCounter = 1028;
+let codigoCounter = 1029;
 let intentosCodigo = 0;
 let yaPidolCodigo = false;
 let transaccionesUsadas = new Set();
@@ -278,17 +305,27 @@ function esCambiar(t) {
 function esComandoAdmin(t) {
   return t.startsWith('!agregar') || t.startsWith('!eliminar') || t.startsWith('!borrar') || t.startsWith('!cancelar') || t.startsWith('!pendiente') || t.startsWith('!pagado') || t.startsWith('!buscar') || t.startsWith('!confirmar') || t.startsWith('!genero') || t.startsWith('!lista') || t === '!ayuda' || t === '!comandos' || t === '!miid';
 }
-// NUEVO: Lista con filtro por genero
 function textoLista(filtroGenero) {
   let titulo = `📋 LISTA ${NOMBRE_EVENTO.toUpperCase()} - ACTUALIZADA`;
   if(filtroGenero === 'M') titulo = `👦 LISTA HOMBRES - ${NOMBRE_EVENTO.toUpperCase()}`;
   if(filtroGenero === 'F') titulo = `👧 LISTA MUJERES - ${NOMBRE_EVENTO.toUpperCase()}`;
+  if(filtroGenero === 'DONACIONES') titulo = `💝 LISTA DONACIONES - ${NOMBRE_EVENTO.toUpperCase()}`;
+  if(filtroGenero === 'DONACIONES') {
+    let txtD = `${mensajeCuentaRegresiva()}\n\n${titulo}\n\n`;
+    let totalD = 0;
+    listaDonaciones.forEach((d, i) => {
+      const emojiD = d.estado === 'PAGADO' ? '✅' : '⏳';
+      txtD += `${emojiD} ${i + 1}. ${d.nombre} - ${d.monto} Bs - ${d.estado === 'PAGADO' ? 'Donado' : 'Esperando'} [${d.codigo}]\n`;
+      if(d.estado === 'PAGADO') totalD += d.monto;
+    });
+    txtD += `\nTotal donaciones: ${totalD} Bs`;
+    return txtD;
+  }
   if(lista.length === 0) return `${mensajeCuentaRegresiva()}\n\n${titulo}\n\nTodavía nadie se anotó. Escribe *quiero pagar* para anotarte.`;
   let txt = `${mensajeCuentaRegresiva()}\n\n${titulo}\n\n`;
   let totalRecaudado = 0;
   let totalPendiente = 0;
   let contador = 0;
-  let contH = 0; let contM = 0;
   lista.forEach((item) => {
     let emoji = '⏳';
     if(item.estado === 'PAGADO') emoji = '✅';
@@ -300,8 +337,6 @@ function textoLista(filtroGenero) {
       const g = (item.generos && item.generos[idx]) || generoDe(n) || '';
       if(filtroGenero && g !== filtroGenero) return;
       contador++;
-      if(g === 'M') contH++;
-      if(g === 'F') contM++;
       const iconoG = g === 'M' ? '👦' : g === 'F' ? '👧' : '';
       txt += `${emoji} ${contador}. ${n} ${iconoG} - ${estadoTxt} [${item.codigo}]\n`;
     });
@@ -309,7 +344,6 @@ function textoLista(filtroGenero) {
       if(item.estado === 'PAGADO') totalRecaudado += item.total;
       else totalPendiente += item.total;
     } else {
-      // Si hay filtro, solo sumar los que coinciden
       const cantFiltrada = item.nombres.filter((n, idx) => ((item.generos && item.generos[idx]) || generoDe(n)) === filtroGenero).length;
       if(cantFiltrada > 0) {
         if(item.estado === 'PAGADO') totalRecaudado += cantFiltrada * PRECIO_POR_PERSONA;
@@ -323,6 +357,13 @@ function textoLista(filtroGenero) {
     let totalH = 0; let totalF = 0;
     lista.forEach(item => { item.nombres.forEach((n, idx) => { const g = (item.generos && item.generos[idx]) || generoDe(n); if(g === 'M') totalH++; if(g === 'F') totalF++; }); });
     txt += `\n👦 Hombres: ${totalH} | 👧 Mujeres: ${totalF}`;
+    // Donaciones al final
+    let totalDon = listaDonaciones.filter(d => d.estado === 'PAGADO').reduce((a, b) => a + b.monto, 0);
+    txt += `\n\n💝 DONACIONES: ${totalDon} Bs`;
+    listaDonaciones.forEach(d => {
+      txt += `\n${d.estado === 'PAGADO' ? '✅' : '⏳'} ${d.nombre} - ${d.monto} Bs [${d.codigo}]`;
+    });
+    txt += `\nTotal donaciones: ${totalDon} Bs`;
   }
   return txt;
 }
@@ -418,6 +459,19 @@ async function start() {
         const infoGrupo = await sock.groupGetInviteInfo(CODIGO_GRUPO);
         ID_GRUPO_IGLESIA = infoGrupo.id;
         console.log('GRUPO ENCONTRADO:', ID_GRUPO_IGLESIA);
+        // VERSICULO DIARIO 6 AM - Revisa cada minuto
+        setInterval(async () => {
+          try {
+            const ahora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz' }));
+            const fechaHoy = ahora.toISOString().slice(0, 10);
+            // Solo a las 6:00-6:01 y si no se mando hoy
+            if(ahora.getHours() === 6 && ahora.getMinutes() <= 1 && ultimaFechaVersiculoDiario !== fechaHoy) {
+              ultimaFechaVersiculoDiario = fechaHoy;
+              const v = elegirVersiculoDiario();
+              await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `☀️ Buenos días familia 🤍\n\n📖 Versículo del día - Reina Valera 1960\n\n` + formatearVersiculo(v.ref, v.data) + `\n\nQue Dios les bendiga hoy 🙏` });
+            }
+          } catch(e) { console.log('Error versiculo diario:', e.message); }
+        }, 60000);
       } catch(e) { console.log('No pude sacar ID del grupo, usa !id:', e.message); }
     }
     if(u.connection === 'close') {
@@ -462,6 +516,21 @@ async function start() {
       await mandarAvisoPagando(sock, estado.nombres, total, 'en efectivo');
     }
   }
+  async function procesarDonacion(sock, jid, estado, metodo) {
+    const codigo = codigoDonacionCounter++;
+    const don = { nombre: estado.nombreDonador, genero: estado.generoDonador || '', monto: estado.montoDonacion, metodo: metodo, estado: metodo === 'QR' ? 'PAGANDO' : 'EFECTIVO_PENDIENTE', codigo: codigo, pagadorJid: jid };
+    listaDonaciones.push(don);
+    if(metodo === 'QR') {
+      try { await sock.sendMessage(jid, { image: { url: QR_COBRO_FIJO }, caption: `💝 Gracias por tu donación de ${estado.montoDonacion} Bs\n\nA nombre de: ${NOMBRE_CUENTA}\nCuenta: ${CUENTA_DESTINO}\nDonador: ${estado.nombreDonador}\nCódigo donación: ${codigo}\n\n1. Escanea este QR y dona ${estado.montoDonacion} Bs\n2. Manda aquí la foto de tu comprobante 📸\n\nSi te equivocaste, escribe *cancelar*.` }); }
+      catch(e) { await sock.sendMessage(jid, { text: `Dona ${estado.montoDonacion} Bs al Yape de ${NOMBRE_CUENTA} ${CUENTA_DESTINO}. Código: ${codigo}. Manda foto.` }); }
+      guardarEstado(jid, { paso: 'DONAR_ESPERANDO_COMPROBANTE', codigo: codigo, total: estado.montoDonacion, donacion: don, nombrePagador: estado.nombreDonador });
+      await sock.sendMessage(NUMERO_TESORERO, { text: `💝 ${estado.nombreDonador} va a donar ${estado.montoDonacion} Bs, código donación ${codigo}. Esperando comprobante.` });
+    } else {
+      delete estados[jid];
+      await sock.sendMessage(jid, { text: `💝 Gracias ${estado.nombreDonador} por tu donación de ${estado.montoDonacion} Bs en efectivo.\n\nCuando le des el efectivo a ${NOMBRE_CUENTA}, él lo confirma ✅\n\nDios te bendiga por tu generosidad 🙏` });
+      await sock.sendMessage(NUMERO_TESORERO, { text: `💝 ${estado.nombreDonador} dice que donó ${estado.montoDonacion} Bs en efectivo, código ${codigo}. Confirma con *!confirmar ${codigo}*` });
+    }
+  }
   async function manejarCancelarOCambiar(sock, jid, estado, t, texto, nombre) {
     if(!estado) {
       await sock.sendMessage(jid, { text: `No tienes ningún pago pendiente por cancelar.\n\nEscribe *quiero pagar* para empezar uno nuevo.` });
@@ -492,8 +561,9 @@ async function start() {
       }
       if(t === '3' || t === 'cancelar todo' || t === 'cancelar toda' || t === 'todo') {
         if(estado.item) lista = lista.filter(x => x !== estado.item);
+        if(estado.donacion) listaDonaciones = listaDonaciones.filter(x => x !== estado.donacion);
         delete estados[jid];
-        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO tu pago.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *inscribir* 🙏` });
+        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *quiero donar* 🙏` });
         return true;
       }
       if(t === '4' || t === 'seguir' || t === 'continuar') {
@@ -506,19 +576,21 @@ async function start() {
       await sock.sendMessage(jid, { text: textoMenuPendiente(estado) });
       return true;
     }
-    if(estado.paso === 'CANTIDAD' || estado.paso === 'NOMBRES' || estado.paso === 'METODO' || estado.paso === 'GENERO') {
+    if(estado.paso === 'CANTIDAD' || estado.paso === 'NOMBRES' || estado.paso === 'METODO' || estado.paso === 'GENERO' || estado.paso.startsWith('DONAR_')) {
       if(esCancelar(t) || t === 'cancelar todo') {
+        if(estado.donacion) listaDonaciones = listaDonaciones.filter(x => x !== estado.donacion);
         delete estados[jid];
-        await sock.sendMessage(jid, { text: `✅ Cancelado. No quedaste anotado.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* 🙏` });
+        await sock.sendMessage(jid, { text: `✅ Cancelado. No quedaste anotado.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *quiero donar* 🙏` });
         return true;
       }
       return false;
     }
-    if(estado.paso === 'ESPERANDO_COMPROBANTE') {
+    if(estado.paso === 'ESPERANDO_COMPROBANTE' || estado.paso === 'DONAR_ESPERANDO_COMPROBANTE') {
       if(t === 'cancelar todo' || t === 'cancelar toda' || t === '3') {
         if(estado.item) lista = lista.filter(x => x !== estado.item);
+        if(estado.donacion) listaDonaciones = listaDonaciones.filter(x => x !== estado.donacion);
         delete estados[jid];
-        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO tu pago.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *inscribir* 🙏` });
+        await sock.sendMessage(jid, { text: `✅ Listo, cancelé TODO.\n\nNo quedaste anotado, no debes nada.\n\nSi quieres empezar de nuevo, escribe *quiero pagar* o *quiero donar* 🙏` });
         return true;
       }
       if(t === 'cancelar 1' || t.includes('solo 1') || t.includes('solo mi') || t.includes('solo yo')) {
@@ -558,15 +630,14 @@ async function start() {
       await sock.sendMessage(jidRespuesta, { text: `⛔ Solo los administradores pueden usar este comando.\nEscribe !miid y pásale tu ID a Luis.` });
       return true;
     }
-    // LISTA CON GENERO
     if(t === '!lista') { await sock.sendMessage(jidRespuesta, { text: textoLista() }); return true; }
     if(t === '!lista hombres' || t === '!lista hombre' || t === '!lista chicos') { await sock.sendMessage(jidRespuesta, { text: textoLista('M') }); return true; }
     if(t === '!lista mujeres' || t === '!lista mujer' || t === '!lista chicas') { await sock.sendMessage(jidRespuesta, { text: textoLista('F') }); return true; }
+    if(t === '!lista donaciones' || t === '!lista donacion' || t === '!donaciones') { await sock.sendMessage(jidRespuesta, { text: textoLista('DONACIONES') }); return true; }
     if(t === '!ayuda' || t === '!comandos') {
-      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN:\n\n!lista - ver todos\n!lista hombres - solo hombres 👦\n!lista mujeres - solo mujeres 👧\n!genero Ruth F - corregir género\n!genero Oliver M - corregir género\n!agregar Maria, Juan - agregar pagado\n!agregar Maria F, Juan M - agregar con género\n!eliminar Ruth - borrar\n!pendiente Ruth - pasar a pendiente 💵\n!pagado Ruth - pasar a pagado ✅\n!buscar Juan - buscar\n!confirmar 1025 - confirmar\n!miid - ver tu ID` });
+      await sock.sendMessage(jidRespuesta, { text: `🛠️ COMANDOS ADMIN:\n\n!lista - ver todos\n!lista hombres - solo hombres 👦\n!lista mujeres - solo mujeres 👧\n!lista donaciones - solo donaciones 💝\n!genero Ruth F - corregir género\n!agregar Maria, Juan - agregar pagado\n!agregar donador Maria 50 - agregar donación\n!agregar donacion Juan 20 - agregar donación\n!eliminar Ruth - borrar\n!pendiente Ruth - pasar a pendiente 💵\n!pagado Ruth - pasar a pagado ✅\n!buscar Juan - buscar\n!confirmar 1025 - confirmar\n!miid - ver tu ID` });
       return true;
     }
-    // GENERO
     if(t.startsWith('!genero')) {
       const resto = texto.replace(/!genero/i, '').trim();
       const partes = resto.split(' ');
@@ -590,9 +661,24 @@ async function start() {
       await sock.sendMessage(jidRespuesta, { text: `No encontré a "${nombreBusqueda}".` });
       return true;
     }
+    // AGREGAR DONADOR
+    if(t.startsWith('!agregar donador') || t.startsWith('!agregar donacion') || t.startsWith('!agregar donación')) {
+      const resto = texto.replace(/!agregar donador|!agregar donacion|!agregar donación/i, '').trim();
+      const partes = resto.split(' ');
+      const monto = parseInt(partes[partes.length - 1]);
+      const nombreD = partes.slice(0, -1).join(' ').trim();
+      if(!nombreD || isNaN(monto)) {
+        await sock.sendMessage(jidRespuesta, { text: `Escribe así:\n!agregar donador Maria 50\n!agregar donacion Juan 20` });
+        return true;
+      }
+      const codigo = codigoDonacionCounter++;
+      listaDonaciones.push({ nombre: nombreD, genero: generoDe(nombreD) || '', monto: monto, metodo: 'EFECTIVO', estado: 'PAGADO', codigo: codigo });
+      await sock.sendMessage(jidRespuesta, { text: `💝 Donación agregada ✅\n\n${nombreD} - ${monto} Bs\nCódigo donación: ${codigo}` });
+      await mandarListaAlGrupo(sock);
+      return true;
+    }
     if(t.startsWith('!agregar')) {
       const nombresTexto = texto.replace(/!agregar/i, '').trim().replace(/ forzar$/i, '');
-      // Soporte: Maria F, Juan M
       const partes = nombresTexto.split(',').map(s => s.trim()).filter(Boolean);
       const nombres = [];
       const generos = [];
@@ -675,14 +761,25 @@ async function start() {
     }
     if(t.startsWith('!confirmar')) {
       const codigo = texto.split(' ')[1];
-      const item = lista.find(x => x.codigo == codigo);
+      let item = lista.find(x => x.codigo == codigo);
       if(item) {
         item.estado = 'PAGADO';
         delete estados[item.pagadorJid];
         if(item.pagadorJid) await sock.sendMessage(item.pagadorJid, { text: `✅ Pago confirmado por ${NOMBRE_CUENTA}! ${item.nombres.join(', ')} ya están inscritos en ${NOMBRE_EVENTO}.` });
         await sock.sendMessage(jidRespuesta, { text: `✅ Confirmado ${codigo}. Lista actualizada.` });
         await mandarListaAlGrupo(sock);
-      } else { await sock.sendMessage(jidRespuesta, { text: `No encontré código ${codigo}` }); }
+        return true;
+      }
+      let don = listaDonaciones.find(x => x.codigo == codigo);
+      if(don) {
+        don.estado = 'PAGADO';
+        delete estados[don.pagadorJid];
+        if(don.pagadorJid) await sock.sendMessage(don.pagadorJid, { text: `💝 Donación confirmada por ${NOMBRE_CUENTA}! Gracias ${don.nombre} por donar ${don.monto} Bs. Dios te bendiga 🙏` });
+        await sock.sendMessage(jidRespuesta, { text: `✅ Donación ${codigo} confirmada.` });
+        await mandarListaAlGrupo(sock);
+        return true;
+      }
+      await sock.sendMessage(jidRespuesta, { text: `No encontré código ${codigo}` });
       return true;
     }
     return false;
@@ -758,7 +855,8 @@ async function start() {
       const quienEsAlt = esGrupo ? (m.key.participantAlt || m.key.participant) : (m.key.remoteJidAlt || jid);
       if(m.message.imageMessage && !esGrupo) {
         const estado = buscarEstado(jid);
-        if(estado && estado.paso === 'ESPERANDO_COMPROBANTE') {
+        if(estado && (estado.paso === 'ESPERANDO_COMPROBANTE' || estado.paso === 'DONAR_ESPERANDO_COMPROBANTE')) {
+          const esDon = estado.paso === 'DONAR_ESPERANDO_COMPROBANTE';
           await sock.sendMessage(jid, { text: `Ya recibí tu comprobante 📸, lo estoy leyendo... dame un segundo.` });
           try {
             const stream = await downloadContentFromMessage(m.message.imageMessage, 'image');
@@ -768,21 +866,28 @@ async function start() {
             if(resultado.yaUsado) { await sock.sendMessage(jid, { text: `⚠️ Este comprobante ya fue usado antes, con transacción ${resultado.nroTrans}. Manda un comprobante nuevo porfa.` }); return; }
             if(resultado.ok) {
               if(resultado.nroTrans) transaccionesUsadas.add(resultado.nroTrans);
-              estado.item.estado = 'PAGADO';
-              delete estados[jid];
-              await sock.sendMessage(jid, { text: `✅ ¡Listo! Leí tu comprobante de ${estado.total} Bs para ${NOMBRE_CUENTA} ${CUENTA_DESTINO} y ya estás inscrito en ${NOMBRE_EVENTO}.\n\nNombres: ${estado.item.nombres.join(', ')}\nCódigo: ${estado.codigo}\nTransacción: ${resultado.nroTrans || 'sin número'}\n\n¡Nos vemos el sábado 19! 🎄` });
-              await sock.sendMessage(NUMERO_TESORERO, { text: `✅ Comprobante verificado de ${estado.nombrePagador} - ${estado.total} Bs, código ${estado.codigo}, trans ${resultado.nroTrans}. Lo marcó como Pagado solo.` });
+              if(esDon) {
+                estado.donacion.estado = 'PAGADO';
+                delete estados[jid];
+                await sock.sendMessage(jid, { text: `💝 ¡Gracias! Tu donación de ${estado.total} Bs fue verificada ✅\n\nDonador: ${estado.donacion.nombre}\nCódigo donación: ${estado.codigo}\nTransacción: ${resultado.nroTrans || 'sin número'}\n\nDios te bendiga por tu generosidad 🙏\n"Cada uno dé como propuso en su corazón... porque Dios ama al dador alegre" - 2 Corintios 9:7` });
+                await sock.sendMessage(NUMERO_TESORERO, { text: `💝 Donación verificada de ${estado.donacion.nombre} - ${estado.total} Bs, código ${estado.codigo}, trans ${resultado.nroTrans}.` });
+              } else {
+                estado.item.estado = 'PAGADO';
+                delete estados[jid];
+                await sock.sendMessage(jid, { text: `✅ ¡Listo! Leí tu comprobante de ${estado.total} Bs para ${NOMBRE_CUENTA} ${CUENTA_DESTINO} y ya estás inscrito en ${NOMBRE_EVENTO}.\n\nNombres: ${estado.item.nombres.join(', ')}\nCódigo: ${estado.codigo}\nTransacción: ${resultado.nroTrans || 'sin número'}\n\n¡Nos vemos el sábado 19! 🎄` });
+                await sock.sendMessage(NUMERO_TESORERO, { text: `✅ Comprobante verificado de ${estado.nombrePagador} - ${estado.total} Bs, código ${estado.codigo}, trans ${resultado.nroTrans}. Lo marcó como Pagado solo.` });
+              }
               await mandarListaAlGrupo(sock);
             } else {
               await sock.sendMessage(jid, { text: `⚠️ Leí tu comprobante pero no pude verificarlo bien.\n\nYa le pedí a Luis Oliver que lo revise personalmente, no te preocupes. Te aviso cuando lo confirme ✅\n\nCódigo: ${estado.codigo}` });
-              await sock.sendMessage(NUMERO_TESORERO, { text: `⚠️ REVISAR PERSONALMENTE\n\n${estado.nombrePagador} dice que pagó ${estado.total} Bs, código ${estado.codigo}\nPero no pude leer bien su comprobante.\n\nRevisalo en tu Yape ${CUENTA_DESTINO} y si sí te llegó escribe:\n*!confirmar ${estado.codigo}*` });
+              await sock.sendMessage(NUMERO_TESORERO, { text: `⚠️ REVISAR PERSONALMENTE\n\n${estado.nombrePagador || estado.donacion?.nombre} dice que pagó/donó ${estado.total} Bs, código ${estado.codigo}\nPero no pude leer bien su comprobante.\n\nRevisalo en tu Yape ${CUENTA_DESTINO} y si sí te llegó escribe:\n*!confirmar ${estado.codigo}*` });
               try {
                 const stream2 = await downloadContentFromMessage(m.message.imageMessage, 'image');
                 let buf2 = Buffer.from([]);
                 for await (const ch of stream2) { buf2 = Buffer.concat([buf2, ch]); }
-                await sock.sendMessage(NUMERO_TESORERO, { image: buf2, caption: `Comprobante de ${estado.nombrePagador} - ${estado.total} Bs - código ${estado.codigo}` });
+                await sock.sendMessage(NUMERO_TESORERO, { image: buf2, caption: `Comprobante de ${estado.nombrePagador || estado.donacion?.nombre} - ${estado.total} Bs - código ${estado.codigo}` });
               } catch(e) {}
-              try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${estado.nombrePagador} mandó comprobante de ${estado.total} Bs, código ${estado.codigo}, esperando revisión de Luis.` }); } catch(e) {}
+              try { if(ID_GRUPO_IGLESIA) await sock.sendMessage(ID_GRUPO_IGLESIA, { text: `⏳ ${estado.nombrePagador || estado.donacion?.nombre} mandó comprobante de ${estado.total} Bs, código ${estado.codigo}, esperando revisión de Luis.` }); } catch(e) {}
             }
           } catch(e) { await sock.sendMessage(jid, { text: `No pude leer la foto, mandala otra vez más clara porfa.` }); }
           return;
@@ -798,10 +903,63 @@ async function start() {
           if(t.startsWith('!lista')) {
             if(t === '!lista hombres' || t === '!lista hombre') { await sock.sendMessage(jid, { text: textoLista('M') }); return; }
             if(t === '!lista mujeres' || t === '!lista mujer') { await sock.sendMessage(jid, { text: textoLista('F') }); return; }
+            if(t === '!lista donaciones') { await sock.sendMessage(jid, { text: textoLista('DONACIONES') }); return; }
             if(t === '!lista') { await sock.sendMessage(jid, { text: textoLista() }); return; }
           }
           const fueAdmin = await manejarComandoAdmin(sock, jid, jid, quienEsAlt, texto, false, null);
           if(fueAdmin) return;
+        }
+      }
+      // DONAR - en grupo y privado
+      if(esIntencionDonar(t)) {
+        if(esGrupo) {
+          const jidPrivado = m.key.participant || m.key.participantAlt;
+          if(jidPrivado) {
+            await sock.sendMessage(jid, { text: `💝 ¿Quieres hacer una donación para ${NOMBRE_EVENTO}?\n\nEscribe en el grupo:\n*1* - Sí, quiero donar\n*2* - No, gracias` });
+            guardarEstado(jidPrivado, { paso: 'DONAR_PREGUNTA', nombrePagador: nombre });
+            // Guardar tambien por grupo para que responda 1/2 en grupo
+            guardarEstado(jid, { paso: 'DONAR_PREGUNTA_GRUPO', nombrePagador: nombre, jidPrivado: jidPrivado });
+          }
+          return;
+        } else {
+          // En privado directo
+          guardarEstado(jid, { paso: 'DONAR_PREGUNTA', nombrePagador: nombre });
+          await sock.sendMessage(jid, { text: `💝 ¡Qué bendición que quieras donar!\n\n¿Confirmas que quieres hacer una donación para ${NOMBRE_EVENTO}?\n\nEscribe:\n*1* - Sí, quiero donar\n*2* - No, gracias` });
+          return;
+        }
+      }
+      // Respuesta a DONAR_PREGUNTA en grupo
+      if(esGrupo) {
+        const estadoGrupo = buscarEstado(jid);
+        if(estadoGrupo && estadoGrupo.paso === 'DONAR_PREGUNTA_GRUPO') {
+          if(t === '1' || t === 'si' || t === 'sí' || t.includes('si quiero')) {
+            const jidPriv = estadoGrupo.jidPrivado;
+            delete estados[jid];
+            await sock.sendMessage(jid, { text: `@${nombre} ¡Gracias! Te hablé en privado para tu donación 💝`, mentions: [jidPriv] });
+            guardarEstado(jidPriv, { paso: 'DONAR_MONTO', nombrePagador: nombre });
+            await sock.sendMessage(jidPriv, { text: `💝 ¡Gracias por tu corazón generoso!\n\n¿Cuánto quieres donar?\nEscribe solo el monto, ej: *20* o *50*\n\nPuedes donar lo que propongas en tu corazón, no hay monto mínimo 🙏\n\nSi te arrepentiste, escribe *cancelar*` });
+            return;
+          }
+          if(t === '2' || t === 'no' || t.includes('no quiero') || t.includes('no gracias')) {
+            delete estados[jid];
+            await sock.sendMessage(jid, { text: `Perdón por la confusión 🙏 No hay problema, gracias por estar aquí 🤍\nSi cambias de idea, escribe *quiero donar* cuando quieras.` });
+            return;
+          }
+        }
+      }
+      if(!esGrupo) {
+        let estadoPre = buscarEstado(jid);
+        if(estadoPre && estadoPre.paso === 'DONAR_PREGUNTA') {
+          if(t === '1' || t === 'si' || t === 'sí' || t.includes('si quiero')) {
+            guardarEstado(jid, { paso: 'DONAR_MONTO', nombrePagador: nombre });
+            await sock.sendMessage(jid, { text: `💝 ¡Gracias por tu corazón generoso!\n\n¿Cuánto quieres donar?\nEscribe solo el monto, ej: *20* o *50*\n\nSi te arrepentiste, escribe *cancelar*` });
+            return;
+          }
+          if(t === '2' || t === 'no' || t.includes('no quiero') || t.includes('no gracias')) {
+            delete estados[jid];
+            await sock.sendMessage(jid, { text: `Perdón por la confusión 🙏 No hay problema, gracias por estar aquí 🤍\nSi cambias de idea, escribe *quiero donar* cuando quieras.` });
+            return;
+          }
         }
       }
       if(!esGrupo || t.includes('versiculo') || t.includes('versículo') || t.includes('biblia') || detectarVersiculo(t)) {
@@ -852,6 +1010,40 @@ async function start() {
           guardarEstado(jid, { paso: 'CANTIDAD', nombrePagador: nombre });
           await mandarBienvenida(sock, jid, nombre);
         }
+        return;
+      }
+      // FLUJO DONAR EN PRIVADO
+      if(estado.paso === 'DONAR_MONTO') {
+        const monto = parseInt(texto.match(/\d+/)?.[0] || '');
+        if(!monto || monto <= 0) { await sock.sendMessage(jid, { text: `Escribe solo el monto que quieres donar, ej: *20*\n\nSi te arrepentiste, escribe *cancelar*` }); return; }
+        estado.montoDonacion = monto;
+        estado.paso = 'DONAR_NOMBRE';
+        await sock.sendMessage(jid, { text: `Perfecto, vas a donar ${monto} Bs 💝\n\n¿Con qué nombre te anoto la donación?\nEscribe tu nombre completo, ej: *Maria Perez*` });
+        return;
+      }
+      if(estado.paso === 'DONAR_NOMBRE') {
+        estado.nombreDonador = texto;
+        estado.paso = 'DONAR_GENERO';
+        await sock.sendMessage(jid, { text: `Gracias ${texto} 🤍\n\n¿Eres Hombre o Mujer?\nEscribe:\n*1* para Hombre 👦\n*2* para Mujer 👧` });
+        return;
+      }
+      if(estado.paso === 'DONAR_GENERO') {
+        if(t === '1' || t === 'hombre' || t === 'm') estado.generoDonador = 'M';
+        else if(t === '2' || t === 'mujer' || t === 'f') estado.generoDonador = 'F';
+        else { await sock.sendMessage(jid, { text: `Escribe *1* para Hombre 👦 o *2* para Mujer 👧` }); return; }
+        estado.paso = 'DONAR_METODO';
+        await sock.sendMessage(jid, { text: `Listo ${estado.nombreDonador} 💝 Donación: ${estado.montoDonacion} Bs\n\n¿Como vas a donar?\nEscribe:\n*1* para Yape 📱 a ${NOMBRE_CUENTA}\n*2* para En efectivo 💵\n\nSi te equivocaste, escribe *cancelar*` });
+        return;
+      }
+      if(estado.paso === 'DONAR_METODO') {
+        if(t === '1' || t === 'qr' || t === 'yape') { await procesarDonacion(sock, jid, estado, 'QR'); return; }
+        if(t === '2' || t === 'efectivo') { await procesarDonacion(sock, jid, estado, 'EFECTIVO'); return; }
+        await sock.sendMessage(jid, { text: `Escribe *1* para Yape o *2* para efectivo 👇\nO *cancelar* para cancelar` });
+        return;
+      }
+      if(estado.paso === 'DONAR_ESPERANDO_COMPROBANTE') {
+        if(esPreguntaAQuienPago(t)) { await mandarQRaQuienPago(sock, jid); return; }
+        await sock.sendMessage(jid, { text: `Ya te mandé el QR para tu donación 💝\n\nDona ${estado.total} Bs y mándame aquí la FOTO de tu comprobante 📸\n\nSi te equivocaste, escribe *cancelar*` });
         return;
       }
       if(estado.paso === 'ESPERANDO_COMPROBANTE') {
